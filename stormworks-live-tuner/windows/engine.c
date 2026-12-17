@@ -1,0 +1,140 @@
+#include <stddef.h>
+#include <stdint.h>
+#include <string.h>
+#include <math.h>
+#include <stdlib.h>
+#include <stdio.h>
+#include "quickjs.h"
+#include "track_bundle.h"
+#define MIN(a,b) ((a)<(b)?(a):(b))
+typedef struct {float x,y,z;} NativeVec3;
+#include "shared.h"
+#ifdef _WIN32
+#define API __declspec(dllexport)
+#else
+#define API __attribute__((visibility("default")))
+#endif
+// Single UI thread. The constrained JS runtime receives byte arrays, never source code.
+static JSRuntime *runtime;
+static JSContext *ctx;
+static JSValue run;
+static char message[512];
+API const char *tw_error(void){return message;}
+static JSValue utf(JSContext *c,JSValueConst self,int argc,JSValueConst *args){
+ size_t offset,len,bpe,size;
+ if(argc!=1)return JS_EXCEPTION;
+ JSValue b=JS_GetTypedArrayBuffer(c,args[0],&offset,&len,&bpe);
+ if(JS_IsException(b))return JS_EXCEPTION;
+ uint8_t *ptr=JS_GetArrayBuffer(c,&size,b);
+ JSValue s=ptr&&offset<=size&&len<=size-offset?JS_NewStringLen(c,(char*)ptr+offset,len):JS_EXCEPTION;
+ JS_FreeValue(c,b);return s;
+}
+static int failed(void){
+ JSValue e=JS_GetException(ctx);
+ const char *s=JS_ToCString(ctx,e);
+ snprintf(message,sizeof(message),"%s",s?s:"geometry error");
+ if(s)JS_FreeCString(ctx,s);
+ JS_FreeValue(ctx,e);return 0;
+}
+static int setup(void){
+ if(ctx)return JS_IsFunction(ctx,run);
+ runtime=JS_NewRuntime();if(!runtime)return 0;
+ JS_SetMemoryLimit(runtime,320*1024*1024);
+ JS_SetMaxStackSize(runtime,768*1024);
+ ctx=JS_NewContext(runtime);if(!ctx)return 0;
+ JSValue global=JS_GetGlobalObject(ctx);
+ JS_SetPropertyStr(ctx,global,"decodeUTF8",JS_NewCFunction(ctx,utf,"decodeUTF8",1));
+ JS_FreeValue(ctx,global);
+ JSValue compiled=JS_Eval(ctx,trackBundle,strlen(trackBundle),"workshop.js",JS_EVAL_TYPE_GLOBAL);
+ if(JS_IsException(compiled))return failed();
+ JS_FreeValue(ctx,compiled);
+ const char *code="(b,p,write,d)=>trackGeometry(new Uint8Array(b),new Float64Array(p),write,new Float64Array(d)).buffer";
+ run=JS_Eval(ctx,code,strlen(code),"compile.js",JS_EVAL_TYPE_GLOBAL);
+ return JS_IsException(run)?failed():1;
+}
+typedef struct {RowDesign row;Shape shape;} State;
+API int tw_size(void){return sizeof(State);}
+API int tw_get(State *s,int id,double *v){
+ RowDesign *d=&s->row;Layout *l=&d->layout;
+ switch(id){
+ case ROUTE_AUTO:*v=l->opt.mode==1;break;
+ case ROUTE_LEGACY:*v=l->opt.mode==0;break;
+ case ROUTE_MANUAL:*v=l->opt.mode==2;break;
+ case MOTION_LINEAR:case MOTION_ARC:case MOTION_BOGIE:*v=l->opt.motion==id-MOTION_LINEAR;break;
+ case AS_ROAD:case AS_GUIDE:case AS_TOP:*v=l->opt.route[d->selected].role==id-AS_ROAD;break;
+ case REVERSE_ARM:*v=l->opt.reverseArm;break;
+ case HOLD_LENGTH:*v=l->opt.holdLength;break;
+ case SHOW_ARMS:*v=l->opt.arms;break;
+ case UPPER_ENABLE:*v=l->enabled;break;
+ case HEIGHT_MODE:*v=l->heightMode;break;
+ case STOCK_DRIVE:*v=l->stockDrive;break;
+ default:*v=rowValue(d,id);
+ }
+ return 1;
+}
+API int tw_change(State *s,int id,double value){
+ RowDesign tmp=s->row;
+ if(!changeRow(&tmp,id,value,30-(tmp.layout.enabled?rollerCount(&tmp):0)))return 0;
+ s->row=tmp;return 1;
+}
+API int tw_select(State *s,int index){
+ if(index<0||index>=s->row.n)return 0;
+ s->row.selected=index;return 1;
+}
+API void tw_summary(State *s,double *out){
+ RowDesign *d=&s->row;Layout *l=&d->layout;
+ Suspension sag=suspension(l,d->n);
+ double info[]={d->n,s->shape.wheels,s->shape.count,d->selected,l->side,l->hub,l->driveZ,l->driveY,l->idlerZ,l->idlerY,
+ l->ox,l->oy,l->oz,l->mass,l->autoCOM,driveBaseLoad(d)*l->loadScale,sag.warnings,s->shape.pending,l->ride[0],l->rolling,l->enabled};
+ memcpy(out,info,sizeof(info));
+ for(int i=0;i<s->shape.count;i++){
+  Part p=s->shape.part[i];double *v=out+21+i*6;
+  v[0]=p.mesh;v[1]=p.m[14];v[2]=p.m[13];v[3]=p.r;
+  v[4]=i<d->n?l->road[i].travel:p.m[1];v[5]=i<d->n?sag.down[i]:p.m[2];
+ }
+}
+API void tw_side(State *s,int right,int pending){
+ Layout *l=&s->row.layout;
+ if(l->hub)l->side=!!right;
+ if(pending){s->row.automatic=1;l->ox=right?1:-1;}
+ syncDriveCount(&s->row);
+}
+API void tw_mate(State *target,State *base,double dx){
+ target->row=base->row;Layout *l=&target->row.layout;l->side=!l->side;
+ if(l->mass>0)l->ox+=dx;
+}
+API void tw_span(State *s,double span){
+ Layout *l=&s->row.layout;if(l->heightMode==1)l->pairWidth=span;
+}
+API int tw_measure(State *s,double *relative,double mass,int tracks){
+ Measurement m={.mass=mass,.tracks=tracks,.valid=tracks>0&&mass/tracks>=30&&mass/tracks<=100000};
+ for(int i=0;i<3;i++){
+  if(!isfinite(relative[i])||fabs(relative[i])>100)return 0;
+  m.xyz[i]=round(relative[i]*1e6)/1e6;
+ }
+ return syncMass(&s->row.layout,m);
+}
+API void tw_free(void *p){free(p);}
+API int tw_run(State *s,const uint8_t *bytes,int size,int mode,void **out){
+ snprintf(message,sizeof(message),"Invalid track layout");
+ if(!bytes||size<8||size>33554432||!setup())return 0;
+ RowDesign *d=&s->row;
+ int n=mode?d->n:0;
+ if(mode&&(n<2||n>30))return 0;
+ Suspension sag=suspension(&d->layout,n);
+ // Remove sub-picometre residuals before serialising static compression.
+ for(int i=0;i<n;i++)if(fabs(sag.down[i])<1e-12)sag.down[i]=0;
+ JSValue args[]={JS_NewArrayBufferCopy(ctx,bytes,size),JS_NewArrayBufferCopy(ctx,(uint8_t*)&d->layout,n?LAYOUT_BYTES(n):0),
+ JS_NewBool(ctx,mode==2),JS_NewArrayBufferCopy(ctx,(uint8_t*)sag.down,n*8)};
+ JSValue val=JS_Call(ctx,run,JS_UNDEFINED,4,args);
+ for(int i=0;i<4;i++)JS_FreeValue(ctx,args[i]);
+ if(JS_IsException(val))return failed();
+ size_t len=0;uint8_t *raw=JS_GetArrayBuffer(ctx,&len,val);int result=0;
+ if(mode==2){
+  if(raw&&len>=8&&len<=33554432&&(*out=malloc(len))){memcpy(*out,raw,len);result=len;}
+ }else if(raw&&decode(&s->shape,raw,len,n)){
+  if(!mode)*d=designFor(&s->shape,0);
+  result=1;
+ }
+ JS_FreeValue(ctx,val);return result;
+}

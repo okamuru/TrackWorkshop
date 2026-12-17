@@ -1,0 +1,9 @@
+__pycache__/
+out/
+stormworks-live-tuner/windows/obj/
+stormworks-live-tuner/build/
+fixtures/named-v1.bin
+swml/include/
+stormworks-track-builder/assets/stock_drive.mesh
+stormworks-track-builder/assets/stock_roller.mesh
+stormworks-track-builder/assets/stock_link.mesh

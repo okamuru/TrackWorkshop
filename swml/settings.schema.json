@@ -1,0 +1,140 @@
+{
+  "version": 1,
+  "settings": [
+    {
+      "id": "english",
+      "type": "bool",
+      "section": "display",
+      "key": "track_workshop.english",
+      "default": false,
+      "description": "Use English for the workbench. Uncheck for Japanese. The EN / JA button switches immediately.",
+      "restart": false
+    },
+    {
+      "id": "panel",
+      "type": "keybind",
+      "section": "input",
+      "key": "track_workshop.panel",
+      "default": "F7",
+      "description": "Open or hide the editor. Examples: F9, Ctrl+T. Use None to unbind. Restart the game after changes.",
+      "restart": true
+    },
+    {
+      "id": "panel_alt",
+      "type": "keybind",
+      "section": "input",
+      "key": "track_workshop.panel_alt",
+      "default": "F6",
+      "description": "Use None to disable the alternate shortcut. Restart the game after changes.",
+      "restart": true
+    },
+    {
+      "id": "axis",
+      "type": "keybind",
+      "section": "input",
+      "key": "track_workshop.axis",
+      "default": "F8",
+      "description": "Switch axis lock while the panel is open. Hold Shift for temporary lock. Restart the game after changes.",
+      "restart": true
+    },
+    {
+      "id": "undo",
+      "type": "keybind",
+      "section": "input",
+      "key": "track_workshop.undo",
+      "default": "Ctrl+Z",
+      "description": "Undo one draft change while the panel is open. Restart the game after changes.",
+      "restart": true
+    },
+    {
+      "id": "undo_alt",
+      "type": "keybind",
+      "section": "input",
+      "key": "track_workshop.undo_alt",
+      "default": "Alt+Z",
+      "description": "Use None to disable the alternate shortcut. Restart the game after changes.",
+      "restart": true
+    },
+    {
+      "id": "apply",
+      "type": "keybind",
+      "section": "input",
+      "key": "track_workshop.apply",
+      "default": "Enter",
+      "description": "Apply the draft to the workbench. Enter always confirms number entry first. Restart the game after changes.",
+      "restart": true
+    },
+    {
+      "id": "cancel",
+      "type": "keybind",
+      "section": "input",
+      "key": "track_workshop.cancel",
+      "default": "Escape",
+      "description": "Cancel the draft. Escape always cancels number entry and active drags. Restart the game after changes.",
+      "restart": true
+    },
+    {
+      "id": "none_panel",
+      "type": "bool",
+      "section": "input",
+      "key": "track_workshop.none_panel",
+      "default": false,
+      "description": "Disable this shortcut until unchecked. Restart the game after changes.",
+      "restart": true
+    },
+    {
+      "id": "none_panel_alt",
+      "type": "bool",
+      "section": "input",
+      "key": "track_workshop.none_panel_alt",
+      "default": false,
+      "description": "Disable this shortcut until unchecked. Restart the game after changes.",
+      "restart": true
+    },
+    {
+      "id": "none_axis",
+      "type": "bool",
+      "section": "input",
+      "key": "track_workshop.none_axis",
+      "default": false,
+      "description": "Disable this shortcut until unchecked. Restart the game after changes.",
+      "restart": true
+    },
+    {
+      "id": "none_undo",
+      "type": "bool",
+      "section": "input",
+      "key": "track_workshop.none_undo",
+      "default": false,
+      "description": "Disable this shortcut until unchecked. Restart the game after changes.",
+      "restart": true
+    },
+    {
+      "id": "none_undo_alt",
+      "type": "bool",
+      "section": "input",
+      "key": "track_workshop.none_undo_alt",
+      "default": false,
+      "description": "Disable this shortcut until unchecked. Restart the game after changes.",
+      "restart": true
+    },
+    {
+      "id": "none_apply",
+      "type": "bool",
+      "section": "input",
+      "key": "track_workshop.none_apply",
+      "default": false,
+      "description": "Disable this shortcut until unchecked. Restart the game after changes.",
+      "restart": true
+    },
+    {
+      "id": "none_cancel",
+      "type": "bool",
+      "section": "input",
+      "key": "track_workshop.none_cancel",
+      "default": false,
+      "description": "Disable this shortcut until unchecked. Restart the game after changes.",
+      "restart": true
+    }
+  ]
+}
