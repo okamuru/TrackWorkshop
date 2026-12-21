@@ -82,8 +82,8 @@ inline std::vector<Field> page(int tab,Workshop *w,const TrackStatus &st,bool ab
  for(int id:pages[tab]){
   Field f=controls[id];
   if(tab==29&&((id==TW_ROW_CENTER_Z||id==TW_ROW_CENTER_Y)!=absolute))continue;
-  if(id==TW_HEIGHT_MODE)f.name=get(w,id)?L"配置基準　静止時の高さ":L"配置基準　伸び切った位置";
-  if(id==TW_SPRING_HEIGHT)f.name=get(w,id)?L"自動の伸び　ばね基準":L"自動の伸び　荷重基準";
+  if(id==TW_HEIGHT_MODE)f.name=get(w,id)?L"配置基準  静止時の高さ":L"配置基準  伸び切った位置";
+  if(id==TW_SPRING_HEIGHT)f.name=get(w,id)?L"自動の伸び  ばね基準":L"自動の伸び  荷重基準";
   if(id==TW_HOLD_HEIGHT&&get(w,id)<0)continue;
   if(get(w,TW_HOLD_HEIGHT)==1){
    if(id==TW_SPRING_HEIGHT)continue;

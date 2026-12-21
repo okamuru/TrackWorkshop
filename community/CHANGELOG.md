@@ -1,4 +1,10 @@
-1.1.4
+1.1.5
+- Load the stock mount as a separate, verified mesh using SWML assets.
+  Keep the mesh and script together when installing the mod.
+- Simplify the geometry compiler and reduce the JavaScript features it
+  initializes. The generated wheel settings and grip model are unchanged.
+- Separate Japanese labels with standard spaces. Retain all shortcuts.
+
 Changes since the last SWML Community release (1.0.3)
 
 - Edit an older track to update compatible Drive Hubs on the workbench.

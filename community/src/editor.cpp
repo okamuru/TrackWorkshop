@@ -98,7 +98,7 @@ struct TwEditor : Inspector<TwEditor> {
     if(i>=st.roads)return tr(L"支持輪 ")+to_wstring(i-st.roads+1);
     return tr(L"軸 ")+to_wstring(i+1);
    };
-   status=tr(L"重なり　")+name(conflictA)+L" / "+name(conflictB);return true;
+   status=tr(L"重なり  ")+name(conflictA)+L" / "+name(conflictB);return true;
   }
   switch(workshopLimitError()){
   case 3:status=L"転輪列を駆動輪と誘導輪の間に収めてください";return true;
@@ -110,7 +110,7 @@ struct TwEditor : Inspector<TwEditor> {
  }
  int report(bool success){
   refresh=true;info();conflictA=conflictB=-1;
-  if(success){dirty=true;status=L"仮編集中　「1手戻す」で直前の変更を取り消し";return TW_USED;}
+  if(success){dirty=true;status=L"仮編集中  「1手戻す」で直前の変更を取り消し";return TW_USED;}
   if(!limitWarning())status=L"設定値・重なり・重心を確認してください";
   return TW_REJECTED;
  }
@@ -199,7 +199,7 @@ struct TwEditor : Inspector<TwEditor> {
   return buf;
  }
  void stopEntry(){
-  editing={};text.clear();refresh=true;status=dirty?L"仮編集中　「1手戻す」で直前の変更を取り消し":L"編集中";
+  editing={};text.clear();refresh=true;status=dirty?L"仮編集中  「1手戻す」で直前の変更を取り消し":L"編集中";
  }
  int acceptEntry(){
   if(!editing.id)return TW_SKIP;
@@ -211,7 +211,7 @@ struct TwEditor : Inspector<TwEditor> {
   if(end==text.c_str()||*end||!std::isfinite(value)||value<editing.lo||value>editing.hi||
      (editing.step>=1&&value!=std::round(value))||
      (precision&&std::abs(value*precision-std::round(value*precision))>1e-8)){
-   status=tr(L"範囲外・書式エラー　")+rangeHint();return TW_REJECTED;
+   status=tr(L"範囲外・書式エラー  ")+rangeHint();return TW_REJECTED;
   }
   if(!workshopMixed(w(),editing.id)&&std::abs(value-get(w(),editing.id))<1e-9&&
      editing.id!=TW_AXLE_DAMP&&editing.id!=TW_AXLE_SPRING&&editing.id!=TW_BUMP&&editing.id!=TW_DROOP){stopEntry();return TW_USED;}
@@ -537,7 +537,7 @@ void twEditorAppliedMessage(TwEditor *e){
   e->tab=e->resumeTab;workshopSelect(e->w(),e->resumeRoad);e->info();
  }
  if(e){
-  e->status=e->resumeUpgrade?L"旧版の履帯を自動更新しました。保存は手動です":L"車体に適用済み　標準保存で残せます";
+  e->status=e->resumeUpgrade?L"旧版の履帯を自動更新しました。保存は手動です":L"車体に適用済み  標準保存で残せます";
   e->checkUpgrade=e->resumeUpgrade=false;e->refresh=true;
  }
 }

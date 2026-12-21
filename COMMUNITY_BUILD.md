@@ -73,9 +73,30 @@ There is no independent networking, child process or global input hook.
   built-ins, OS bindings and unused x87 code. It includes MSVC portability
   edits. The only JS entry point is readable assets/workshop.js via
   SWML asset_read, checked by SHA-256. Vehicle data is passed as bytes.
-  The initial 7,202 numbers are the mount mesh from
-  stormworks-track-builder/assets/stock_mount_x.mesh. Long XML lines
-  describe legacy hub versions. The script includes Lua source templates.
+  The 7,202-byte stock mount is a separate geometry asset at
+  `community/assets/stock_mount_x.mesh`. It is identical to
+  `stormworks-track-builder/assets/stock_mount_x.mesh`. The loader
+  checks its length and SHA-256 before passing it as an ArrayBuffer.
+  The script includes exact legacy XML pairs and Lua source templates.
+  It does not execute user Lua.
+
+  Entry points for source inspection:
+
+  - `src/plugin.cpp` reads both fixed asset names through the SDK.
+  - `src/engine.inc` sets up QuickJS, compiles the verified source with
+    `JS_Eval` and calls `compileTrack`. Only the base language, parser,
+    regular expressions, JSON, maps/sets and typed arrays are initialized.
+  - `assets/workshop.js` uses `trackGeometry` for the preview and
+    `bakeLayout` to rebuild a component. Axle field indices correspond
+    to the doubles in `src/shared.h`.
+  - `src/present.hpp` obtains OpenGL extension functions through
+    `wglGetProcAddress` for the active context.
+  - `src/workbench_window.hpp` subclasses only the game's own window
+    on the owning thread and forwards unhandled messages.
+  - `src/bench.hpp` checks live placements and port objects before
+    and after binding. `src/workshop.c` validates the automatic update
+    before handing the batch to the workbench.
+
 * Khronos OpenGL declarations are a subset of glext.h. Both dependencies
   include their notices in src/third_party and the runtime LICENSE.
 * The Drive Hub is a Stormworks component built with the game's SDK

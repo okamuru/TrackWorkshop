@@ -1,4 +1,4 @@
-Track Workshop 1.1.4 for SWML Community
+Track Workshop 1.1.5 for SWML Community
 
 Edit wheels and suspension directly in the Stormworks vehicle workbench.
 Windows x64. Supported game build for this release: Stormworks 1.15.33
@@ -141,4 +141,4 @@ settings.overrides.ini if needed. Do not mix DLLs or script versions.
 Source and support
 https://github.com/okamuru/TrackWorkshop
 SWML Community source and build instructions
-https://github.com/okamuru/TrackWorkshop/tree/swml-community-1.1.4
+https://github.com/okamuru/TrackWorkshop/tree/swml-community-1.1.5

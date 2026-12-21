@@ -24,19 +24,41 @@ bool twEditorHit(TwEditor*,double,double);
 #include "window_input.hpp"
 
 #pragma comment(lib,"crypt32.lib")
-// The geometry compiler is a plain JavaScript asset. Check it before initializing the editor.
-static char scriptSource[182541+1];
+// SWML assets are read once at startup. Only the UTF-8 JavaScript file
+// is compiled. The stock mount stays a binary mesh throughout.
+static char scriptSource[157639+1];
+static uint8_t mountMesh[7202];
 extern "C" const char *twScript(void){return scriptSource;}
-static bool loadGeometry(const swml_api_v4 *sdk,swml_mod *mod){
- constexpr BYTE expected[]={0xdc,0x3a,0xe0,0x20,0x71,0x25,0x76,0x3c,0x81,0x4e,0x6f,0xb7,0x0f,0x3a,0x5d,0x9a,0xfc,0x32,0x99,0x27,0x54,0x15,0x3b,0x96,0xef,0x88,0x53,0xe5,0xf2,0xe7,0xfc,0xc5};
- if(!sdk->asset_read)return false;
+extern "C" const uint8_t *twMountMesh(size_t *size){
+ *size=sizeof mountMesh;
+ return mountMesh;
+}
+static bool readVerifiedAsset(const swml_api_v4 *sdk, swml_mod *mod, const char *name,
+                              void *output, uint32_t size, const BYTE (&expected)[32]){
  uint32_t n=0;
- if(sdk->asset_read(mod,"workshop.js",scriptSource,sizeof(scriptSource)-1,&n)!=SWML_OK||
-    n!=sizeof(scriptSource)-1)return false;
- BYTE got[32]; DWORD bytes=sizeof got;
- if(!CryptHashCertificate(0,CALG_SHA_256,0,(BYTE*)scriptSource,n,got,&bytes)||
-    bytes!=sizeof got||memcmp(got,expected,bytes)){
-  scriptSource[0]=0;return false;
+ if(!sdk->asset_read || sdk->asset_read(mod,name,output,size,&n)!=SWML_OK || n!=size)return false;
+ BYTE hash[32];
+ DWORD length=sizeof hash;
+ return CryptHashCertificate(0,CALG_SHA_256,0,static_cast<BYTE*>(output),n,hash,&length)
+     && length==sizeof hash && memcmp(hash,expected,length)==0;
+}
+static bool loadGeometry(const swml_api_v4 *sdk,swml_mod *mod){
+ constexpr BYTE scriptHash[]={
+  0x5d, 0x36, 0x5b, 0xcb, 0x34, 0xd1, 0x4f, 0xc7,
+  0x3f, 0x02, 0x47, 0x47, 0xfd, 0xd6, 0xa4, 0xe0,
+  0x1d, 0x54, 0xa6, 0xf8, 0xeb, 0x06, 0xff, 0xad,
+  0x91, 0xe9, 0x96, 0x1f, 0x78, 0xf0, 0xe5, 0xe3
+ };
+ constexpr BYTE mountHash[]={
+  0xb5, 0x63, 0x39, 0x94, 0x5a, 0xc0, 0x7e, 0x17,
+  0xfc, 0xa5, 0xba, 0x6f, 0xc6, 0x22, 0x36, 0xa0,
+  0x63, 0x09, 0x7c, 0x4e, 0xff, 0xe5, 0x46, 0xcf,
+  0x64, 0x27, 0x7b, 0x43, 0xcf, 0x53, 0x05, 0x67
+ };
+ if(!readVerifiedAsset(sdk,mod,"stock_mount_x.mesh",mountMesh,sizeof mountMesh,mountHash)
+    || !readVerifiedAsset(sdk,mod,"workshop.js",scriptSource,sizeof(scriptSource)-1,scriptHash)){
+  scriptSource[0]=0;
+  return false;
  }
  return true;
 }
@@ -182,7 +204,7 @@ extern "C" __declspec(dllexport) int swml_mod_init(const swml_api *api,swml_mod 
     !ui->ui_enable||!ui->ui_watch||!ui->ui_unwatch||!ui->ui_inspect||!ui->ui_create||
     !ui->ui_set_visible||!events->service_publish||!v4->capabilities)return 0;
  core=api;self=mod;
- if(!loadGeometry(v4,mod)){log("Missing or incompatible assets/workshop.js");return 0;}
+ if(!loadGeometry(v4,mod)){log("Missing or incompatible workshop.js or stock_mount_x.mesh");return 0;}
  live::bench::image=api->game_base?api->game_base():0;
  if(SWML_API_HAS_HOST_INFO(api)){
   swml_host_info host={};host.size=sizeof(host);

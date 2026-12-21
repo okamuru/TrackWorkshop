@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include "third_party/quickjs-ng/quickjs.h"
 extern const char *twScript(void);
+extern const uint8_t *twMountMesh(size_t *size);
 #define MIN(a,b) ((a)<(b)?(a):(b))
 typedef struct {float x,y,z;} NativeVec3;
 #include "shared.h"
@@ -39,9 +40,23 @@ static int setup(void){
  runtime=JS_NewRuntime();if(!runtime)return 0;
  JS_SetMemoryLimit(runtime,320*1024*1024);
  JS_SetMaxStackSize(runtime,768*1024);
- ctx=JS_NewContext(runtime);if(!ctx)return 0;
+ // Install only the language features used by the bundled compiler.
+ // QuickJS requires the Eval intrinsic to parse the verified source below.
+ ctx=JS_NewContextRaw(runtime);
+ if(!ctx)return 0;
+ if(JS_AddIntrinsicBaseObjects(ctx)||JS_AddIntrinsicEval(ctx)||
+    JS_AddIntrinsicRegExp(ctx)||JS_AddIntrinsicJSON(ctx)||
+    JS_AddIntrinsicMapSet(ctx)||JS_AddIntrinsicTypedArrays(ctx))return failed();
  JSValue global=JS_GetGlobalObject(ctx);
- JS_SetPropertyStr(ctx,global,"decodeUTF8",JS_NewCFunction(ctx,utf,"decodeUTF8",1));
+ size_t mountSize=0;
+ const uint8_t *mount=twMountMesh(&mountSize);
+ JSValue meshBuffer=JS_NewArrayBufferCopy(ctx,mount,mountSize);
+ if(JS_IsException(meshBuffer)||
+    JS_SetPropertyStr(ctx,global,"mountMeshBuffer",meshBuffer)<0||
+    JS_SetPropertyStr(ctx,global,"decodeUTF8",JS_NewCFunction(ctx,utf,"decodeUTF8",1))<0){
+  JS_FreeValue(ctx,global);
+  return failed();
+ }
  JS_FreeValue(ctx,global);
  JSValue compiled=JS_Eval(ctx,trackBundle,strlen(trackBundle),"workshop.js",JS_EVAL_TYPE_GLOBAL);
  if(JS_IsException(compiled))return failed();

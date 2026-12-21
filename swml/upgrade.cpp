@@ -23,7 +23,7 @@ struct Owner{
   for(int i=0;i<n;i++){
    int k=int(items[i].id)-1;assert(k==0||k==1);assert(!(o.mask&(1<<k)));o.mask|=1<<k;
    Bin b((const char*)items[i].bytes,items[i].size);
-   assert(b.find("-- TW-block-version 1.1.4\n")!=Bin::npos);
+   assert(b.find("-- TW-block-version 1.1.5\n")!=Bin::npos);
    assert(b.find("TW-block-")==b.rfind("TW-block-"));
    if(o.allow)o.saved[k]=std::move(b);
   }
@@ -34,7 +34,7 @@ int main(int argc,char **argv){
  auto *e=twEditorCreate();assert(e);
  auto l=readBin(argc>1?argv[1]:"practice-left.bin");
  auto r=readBin(argc>2?argv[2]:"practice-right.bin");
- const std::string tag="-- TW-block-version 1.1.4\n";
+ const std::string tag="-- TW-block-version 1.1.5\n";
  auto mark=[&](Bin &b,const std::string& s){
   auto i=b.find(tag);assert(i!=Bin::npos&&s.size()==tag.size());b.replace(i,s.size(),s);
  };

@@ -15,19 +15,20 @@ integr=check/'integration'
 for folder in [work,integr]:
  folder.mkdir()
  shutil.copyfile(mod/'content/data/components/tw_drive_hub.bin',folder/'tw_drive_hub.bin')
- shutil.copyfile(mod/'assets/workshop.js',folder/'workshop.js')
+ for asset in ('workshop.js','stock_mount_x.mesh'):
+  shutil.copyfile(mod/'assets'/asset,folder/asset)
  shutil.copyfile(out/'bin/track_workshop.dll',folder/'track_workshop.dll')
 test=(root/'swml/test.cpp').read_text(encoding="utf8")
 test=test.replace(r'..\\mods\\track_workshop\\TrackWorkshop.dll',r'.\\track_workshop.dll')
 test=test.replace(' swml_api a{};', ' static swml_api a{};').replace('swml_api_v2 v2{};swml_api_v3 v3{};swml_api_v4 v4{};swml_mod mod{};', 'static swml_api_v2 v2{};static swml_api_v3 v3{};static swml_api_v4 v4{};static swml_mod mod{};')
-test=test.replace(' a.size=SWML_API_V1_SIZE;', ''' static bool damaged=true;
+test=test.replace(' a.size=SWML_API_V1_SIZE;', ''' static const char *damaged="workshop.js";
  v4.asset_read=[](swml_mod*,const char *name,void *dst,uint32_t cap,uint32_t *n)->int{
-  assert(!strcmp(name,"workshop.js"));
+  assert(!strcmp(name,"workshop.js")||!strcmp(name,"stock_mount_x.mesh"));
   auto b=read(name);*n=uint32_t(b.size());assert(*n<=cap);
-  if(damaged)b[4]^=1;
+  if(damaged&&!strcmp(name,damaged))b[4]^=1;
   memcpy(dst,b.data(),*n);return SWML_OK;
  };
- assert(!init(&a,&mod));damaged=false;
+ assert(!init(&a,&mod));damaged="stock_mount_x.mesh";\n assert(!init(&a,&mod));damaged=nullptr;
  a.size=SWML_API_V1_SIZE;''')
 setup=test[:test.index(' assert(fileView&&service')].replace('int main(int argc,char **argv){','static void startEditor(){ int argc=0;char** argv=nullptr;')+'}\n'
 setup=setup.replace('writes?"true":"false"','writes%2?"false":"true"')

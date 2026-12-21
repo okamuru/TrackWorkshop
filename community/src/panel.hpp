@@ -101,9 +101,9 @@ struct Inspector {
   if(f.step){
    fill(dc,x,y,328,92,dark);
    auto value=workshopMixed(w(),id)?wstring(tr(L"混在")):numeric(get(w(),id)*f.scale);
-   label(dc,x+12,y+5,303,24,tr(L"現在値　")+value,cyan,15);
-   label(dc,x+12,y+33,303,24,tr(L"入力範囲　")+numeric(f.lo*f.scale)+L" – "+numeric(f.hi*f.scale),ink,14);
-   label(dc,x+12,y+60,303,24,tr(L"± ボタンの刻み　")+numeric(f.step*f.scale),ink,14);
+   label(dc,x+12,y+5,303,24,tr(L"現在値  ")+value,cyan,15);
+   label(dc,x+12,y+33,303,24,tr(L"入力範囲  ")+numeric(f.lo*f.scale)+L" – "+numeric(f.hi*f.scale),ink,14);
+   label(dc,x+12,y+60,303,24,tr(L"± ボタンの刻み  ")+numeric(f.step*f.scale),ink,14);
   }
   if(auto reason=paused(w(),id,data))label(dc,x,y+104,328,29,tr(reason),amber,14);
   else if(id==TW_EVEN)label(dc,x,y+104,328,29,tr(L"均等配置は現在の軸数を固定します"),cyan,14);
@@ -176,8 +176,8 @@ struct Inspector {
   };
   switch(tab){
   case 29:
-   note(tr(L"移動する転輪　")+to_wstring(data.movable)+tr(L" 軸　ロック　")+to_wstring(data.locked),cyan);
-   note(tr(L"＋Z は前　＋Y は上　Shiftで方向を固定"));
+   note(tr(L"移動する転輪  ")+to_wstring(data.movable)+tr(L" 軸  ロック  ")+to_wstring(data.locked),cyan);
+   note(tr(L"＋Z は前  ＋Y は上  Shiftで方向を固定"));
    note(tr(L"ロック軸・誘導輪・支持輪・駆動輪は固定"));
    note(absolute?tr(L"移動先の中心座標を指定します"):tr(L"入力分を移動し、入力欄は0に戻ります"));
    break;
@@ -251,7 +251,7 @@ struct Inspector {
    if(st.mass>0){
     double dist=0;
     for(int i=0;i<3;i++){double dx=val(TW_HUB_X+i)-data.actual[i];dist+=dx*dx;}
-    note(tr(L"参照点と車両重心の差　")+fmt(std::sqrt(dist)*1000,1)+L" mm",dist>2.5e-7?amber:gray);
+    note(tr(L"参照点と車両重心の差  ")+fmt(std::sqrt(dist)*1000,1)+L" mm",dist>2.5e-7?amber:gray);
    }
    break;
   }
@@ -287,7 +287,7 @@ struct Inspector {
     edge+=data.width[i]+data.gap;
    }
    line(dc,x+164,y+1,x+164,y+34,box);y+=38;
-   note(tr(L"← 車体側　　　水色は履帯幅　　　外側 →"));break;
+   note(tr(L"← 車体側      水色は履帯幅      外側 →"));break;
   }
   case 12:jump(tr(L"転輪幅を変更  ›"),1);[[fallthrough]];
   case 13:case 14:note(tr(L"一括変更後も複輪の個別指定は残ります"));break;
@@ -296,7 +296,7 @@ struct Inspector {
   case 18:note(tr(L"パイプの位置を保ち、ほかの輪を一緒に移動"));
    note(tr(L"追加した輪は側面図で選択して移動できます"));jump(tr(L"履帯の経路を選ぶ  ›"),28);break;
   case 19:note(tr(L"側面図から軸を選択。0 は経路外、番号順に一周"));
-   jump(val(TW_ROUTE_MANUAL)?tr(L"手動経路"):tr(L"手動経路で有効　経路を選ぶ  ›"),28);break;
+   jump(val(TW_ROUTE_MANUAL)?tr(L"手動経路"):tr(L"手動経路で有効  経路を選ぶ  ›"),28);break;
   case 20:
    note(tr(L"変更時は従来経路と軸数自動調整を解除"));
    if(val(TW_AS_ROAD))jump(tr(L"軸別の懸架と連動  ›"),11);
@@ -312,11 +312,11 @@ struct Inspector {
   case 24:
    if(!workshopPort(w())){note(tr(L"この履帯には姿勢入力端子がありません"),amber);note(tr(L"新しい Drive Hub で使用できます"));}
    else note(tr(L"左右に同じコンポジットを接続。単位は m"));
-   note(tr(L"数値 1   車高　　 ＋で車体を上げる"));note(tr(L"数値 2   ピッチ　 ＋で前側を上げる"));
-   note(tr(L"数値 3   ロール　 ＋で右側を上げる"));note(tr(L"0 で中立　追従速度 0.30 m/s"));break;
+   note(tr(L"数値 1   車高     ＋で車体を上げる"));note(tr(L"数値 2   ピッチ   ＋で前側を上げる"));
+   note(tr(L"数値 3   ロール   ＋で右側を上げる"));note(tr(L"0 で中立  追従速度 0.30 m/s"));break;
   case 25:
    note(val(TW_HOLD_LENGTH)?tr(L"たるみを使い切ると主誘導輪が内側へ移動"):tr(L"「履帯長を維持」をオンにすると有効"));
-   note(tr(L"Diagnostics  数値 32　推定張力（N）"));note(tr(L"オンオフ 13　引き込み不足"));
+   note(tr(L"Diagnostics  数値 32  推定張力（N）"));note(tr(L"オンオフ 13  引き込み不足"));
    note(tr(L"履帯長の維持は走行時の計算量が増えます"));break;
   case 26:
    note(tr(L"前後は加速・制動、横は旋回抵抗に影響します"));
@@ -328,9 +328,9 @@ struct Inspector {
    else note(tr(L"非表示でもサスペンションは動作します"));
    note(tr(L"2 分割は履板 1 枚につき 2 部品を使用します"));break;
   case 28:
-   note(tr(L"従来　前後の車輪の間に転輪を並べる"));
-   note(tr(L"自動外周　配置した輪の外側を通す"));
-   note(tr(L"手動経路　通過順で指定した輪を結ぶ"));
+   note(tr(L"従来  前後の車輪の間に転輪を並べる"));
+   note(tr(L"自動外周  配置した輪の外側を通す"));
+   note(tr(L"手動経路  通過順で指定した輪を結ぶ"));
    jump(tr(L"通過順を指定する  ›"),19);break;
   }
  }
@@ -396,7 +396,7 @@ struct Inspector {
     label(dc,x+49,y,230,28,selected,amber,15,DT_CENTER);y+=35;
    }
    if(tab==29){
-    label(dc,x,y,W,25,!info.movable?wstring(tr(L"動かせる転輪がありません")):tr(L"現在の中心　")+wstring(L"Z ")+
+    label(dc,x,y,W,25,!info.movable?wstring(tr(L"動かせる転輪がありません")):tr(L"現在の中心  ")+wstring(L"Z ")+
       (millimetres?fmt(get(w(),TW_ROW_CENTER_Z)*1000,0):fmt(get(w(),TW_ROW_CENTER_Z),3))+
       L"   Y "+(millimetres?fmt(get(w(),TW_ROW_CENTER_Y)*1000,0):fmt(get(w(),TW_ROW_CENTER_Y),3))+
       (millimetres?L" mm":L" m"),cyan,15,DT_CENTER);

@@ -1,6 +1,8 @@
 // Run from a temporary output directory with Node 22+ and Lua 5.4.
 // Load the repository's workshop.js in this module without evaluating vehicle code.
 const path=require('node:path')
+globalThis.mountMeshBuffer=Uint8Array.from(require('node:fs').readFileSync(
+ path.join(__dirname,'../community/assets/stock_mount_x.mesh'))).buffer
 const code=require('node:fs').readFileSync(path.join(__dirname,'../community/assets/workshop.js'),'utf8')
 const {trackGeometry,parseTrack,rowStart,optSize}=require('node:vm').runInThisContext(
  '(function(){'+code+'\nreturn {trackGeometry,parseTrack,rowStart,optSize}})()')
