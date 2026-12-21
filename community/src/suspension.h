@@ -35,17 +35,18 @@ static Suspension suspension(const Layout *l,int n){
  const Road *w=l->road;
  double ground=INFINITY;
  int sprung=0;for(int i=0;i<n;i++)if(!l->opt.route[i].role){ground=fmin(ground,w[i].y-axisRadius(l,i));sprung++;}
- // Only coplanar tyres carry weight at the requested design attitude.
+ // Allow small construction tolerances in spring-height mode.
  int active[32]={0},count=0;
  double first=INFINITY,last=-INFINITY;
  for(int i=0;i<n;i++){
   if(l->opt.route[i].role)continue;
-  if(w[i].y-axisRadius(l,i)>ground+1e-6){s.warnings|=HEIGHT_GAP;continue;}
+  if(w[i].y-axisRadius(l,i)>ground+(l->opt.springHeight&&!l->opt.holdHeight?.010001:1e-6)){s.warnings|=HEIGHT_GAP;continue;}
   active[i]=1;count++;first=fmin(first,w[i].z);last=fmax(last,w[i].z);
  }
  if(!count)return s;
- double target=fmax(first,fmin(last,-l->oz));
- if(fabs(target+l->oz)>1e-6||count<2)s.warnings|=HEIGHT_PITCH;
+ double centre=-l->oz+l->opt.loadCenter;
+ double target=fmax(first,fmin(last,centre));
+ if(fabs(target-centre)>1e-6||count<2)s.warnings|=HEIGHT_PITCH;
  // Minimise squared deviations from equal loads with sum=1 and sum(z*load)=COMz.
  // Negative reactions lift off. Re-solve on the remaining interval.
  double f[32]={0};
@@ -73,13 +74,20 @@ static Suspension suspension(const Layout *l,int n){
   if(span<=1e-6||ratio<0||ratio>1)s.warnings|=HEIGHT_ROLL;
   share=2*(1-fmax(0,fmin(1,ratio)));
  }
- double k=l->mass*9.81/(sprung*.15)*(l->ride[0]/100);
+ double mass=l->mass*(l->opt.trackShare?l->opt.trackShare*.01:1);
+ double k=mass*9.81/(sprung*.15)*(l->ride[0]/100);
  for(int i=0;i<n;i++){
-  s.kg[i]=l->mass*share*fmax(0,f[i]);
+  if(l->opt.route[i].role)continue;
+  s.kg[i]=mass*share*fmax(0,f[i]);
   // Invert k*x + 4*k*max(0,x-.26). Keep the 20 mm hard-stop guard clear.
   double spring=l->opt.axle[i].spring;
   double d=s.kg[i]*9.81/(spring?k*spring/l->ride[0]:k);
+  if(l->opt.springHeight)d=15./(spring?spring:l->ride[0]);
   if(d>.26)d=.26+(d-.26)/5;
+  // The neutral point is a geometric constraint. Its reaction is baked
+  // independently and the shared spring only controls the incremental force.
+  if(l->opt.holdHeight)d=l->opt.held[i].side[l->side!=0];
+  if(l->opt.droop[i])d=l->opt.droop[i]-1;
   s.down[i]=fmin(d,fmax(0,w[i].travel-.02));
   if(d>s.down[i]+1e-7)s.warnings|=HEIGHT_TRAVEL;
  }

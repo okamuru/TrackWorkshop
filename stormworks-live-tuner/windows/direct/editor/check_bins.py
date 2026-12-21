@@ -35,7 +35,11 @@ for side in ['left','right']:
  lua=parts['track.lua'].decode()
  subprocess.run(['luac','-p','-'],check=True,input=lua.encode())
  assert ('-- TW-side right' in lua)==(side=='right')
- assert 'component.sfx' not in lua and 'local TRACK_MAX_RPS=60' in lua
+ if b'local TRACK_MAX_RPS,TRACK_VOLUME=60,0' in source['track.lua']:
+  assert 'component.sfxPlayLoop' in lua and 'local TRACK_MAX_RPS,TRACK_VOLUME=60,0' in lua
+  assert parts['track_rattle.ogg'].startswith(b'OggS') and len(parts['track_rattle.ogg'])>10000
+ else:
+  assert 'component.sfx' not in lua and 'local TRACK_MAX_RPS=60' in lua
  assert 'local N=8\n' in lua and 'local hubPending=false' in lua
  assert 'then mass=450 end' in lua and 'local ROTOR_MASS=124' in lua
  assert 'offsetX='+('-1.25' if side=='left' else '1.25') in lua

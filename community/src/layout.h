@@ -16,7 +16,8 @@ enum {WHEEL_Z=1,WHEEL_Y,DIAMETER,WIDTH,TRAVEL,LANE,BELT,SAG,ROW_COUNT,SPAN,
       ROUTE_AUTO,ROUTE_MANUAL,ROUTE_LEGACY,TRIANGLE,DRIVE_REL_Z,DRIVE_REL_Y,ADD_GUIDE,
       AS_ROAD,AS_GUIDE,AS_TOP,AXIS_ANGLE,LINK_GROUP,PATH_NUMBER,DRIVE_NUMBER,IDLER_NUMBER,UPPER_NUMBER,
       PICK_DISC,DISC_DIA,DISC_WIDTH,DISC_RESET,PLATE_DEPTH,TIGHTNESS,MOTION_SAG,PLATE_STYLE,RIM_STYLE,RESET_ORDER,
-      MOTION_LINEAR,MOTION_ARC,MOTION_BOGIE,SHOW_ARMS,ARM_LENGTH,REVERSE_ARM,BOGIE_LIMIT,HOLD_LENGTH,ACTUATOR,TAKE_UP,TAKE_RATE,SPRING_RESET,GRIP_RESET};
+      MOTION_LINEAR,MOTION_ARC,MOTION_BOGIE,SHOW_ARMS,ARM_LENGTH,REVERSE_ARM,BOGIE_LIMIT,HOLD_LENGTH,ACTUATOR,TAKE_UP,TAKE_RATE,SPRING_RESET,GRIP_RESET,
+      ROW_CENTER_Z,ROW_CENTER_Y,ROW_SHIFT_Z,ROW_SHIFT_Y,SPRING_HEIGHT,DROOP,BUMP,TRAVEL_AUTO,TRACK_SHARE,LOAD_CENTER,ANTI_PITCH,HOLD_HEIGHT,SMALL_GRIP};
 #include "route_model.h"
 static int rideField(int id){return id>=RIDE_SPRING&&id<=RIDE_SIDE;}
 static void syncDriveCount(RowDesign *x){
@@ -102,8 +103,10 @@ static RowDesign designFor(const Shape *s,int index){
  return x;
 }
 
+#include "row_tools.h"
 static double rowValue(const RowDesign *x,int fieldID){
  Road w=x->layout.road[x->selected];
+ if(fieldID>=ROW_CENTER_Z)return toolValue(x,fieldID);
  if(fieldID>=ROUTE_AUTO)return routeValue(x,fieldID);
  if(rideField(fieldID))return x->layout.ride[fieldID-RIDE_SPRING];
  const AxleOptions *a=&x->layout.opt;
@@ -130,8 +133,8 @@ static double rowValue(const RowDesign *x,int fieldID){
   case TRACK_PITCH:return a->pitch;
   case DISC_COUNT:case ROW_DISCS:return discCount(o->count);
   case DISC_GAP:case ROW_GAP:return o->gap;case ROW_X:return w.x;
-  case AXLE_SPRING:return o->spring?o->spring:x->layout.ride[0];
-  case AXLE_DAMP:return o->damp?o->damp:x->layout.ride[1];
+  case AXLE_SPRING:return !a->holdHeight&&o->spring?o->spring:x->layout.ride[0];
+  case AXLE_DAMP:return o->damp<0?0:o->damp?o->damp:x->layout.ride[1];
   case AXLE_LOCK:return o->locked;
   case UPPER_X:return x->layout.roller[0].x;
   case UPPER_DISCS:return discCount(a->upper[0].count);case UPPER_GAP:return a->upper[0].gap;
@@ -219,6 +222,8 @@ static int arrange(RowDesign *x,int desired,double span,int limit){
  if(step<=0)return 0;
  Road old[32];memcpy(old,r,sizeof(old));int count=x->n;
  AxisRoute oldRoute[30];memcpy(oldRoute,x->layout.opt.route,sizeof(oldRoute));
+ HeldTravel held[30];memcpy(held,x->layout.opt.held,sizeof(held));
+ double oldDown[30];memcpy(oldDown,x->layout.opt.droop,sizeof(oldDown));
  RoadOptions *opts=x->layout.opt.axle,previous[30];memcpy(previous,opts,sizeof(previous));
  for(int i=0;i<count;i++)if(opts[i].locked&&desired!=count)return 0;
  int selection=(int)round((double)x->selected*(desired-1)/(count-1));
@@ -226,10 +231,11 @@ static int arrange(RowDesign *x,int desired,double span,int limit){
   int j=(int)round((double)i*(count-1)/(desired-1));
   if(previous[j].locked)continue;
   x->layout.opt.route[i]=oldRoute[j];if(desired!=count)x->layout.opt.route[i].order=0;
-  opts[i]=previous[j];r[i]=old[j];
+  x->layout.opt.held[i]=held[j];
+  x->layout.opt.droop[i]=oldDown[j];opts[i]=previous[j];r[i]=old[j];
   r[i].z=centre-span*.5+step*i+(i/x->group)*x->extra;
  }
- for(int i=desired;i<30;i++){opts[i]=(RoadOptions){0};x->layout.opt.route[i]=(AxisRoute){0};}
+ for(int i=desired;i<30;i++){x->layout.opt.held[i]=(HeldTravel){0};x->layout.opt.droop[i]=0;opts[i]=(RoadOptions){0};x->layout.opt.route[i]=(AxisRoute){0};}
  x->selected=selection;x->n=desired;syncDriveCount(x);
  if(x->interleaved)alternate(x);
  return 1;
@@ -269,7 +275,7 @@ static int editAxle(RowDesign *x,int id,double v,int limit){
     case 0:if(!setDisc(&a->axle[j].count,v))return 0;break;
     case 1:a->axle[j].gap=v;break;
     case 2:l->road[j].width=v;break;
-    case 3:l->road[j].x=v;x->interleaved=0;break;
+    case 3:if(!a->axle[j].locked){l->road[j].x=v;x->interleaved=0;}break;
    }
   }
   return 1;
@@ -299,14 +305,16 @@ static int editAxle(RowDesign *x,int id,double v,int limit){
   case ROAD_FOLLOW:a->freeRoad=!a->freeRoad;break;
   case UPPER_FOLLOW:a->freeUpper=!a->freeUpper;break;
   case DISC_COUNT:return setDisc(&o->count,v);case DISC_GAP:o->gap=v;break;
-  case AXLE_SPRING:if(v!=round(v)||!l->ride[0]||v<50||v>200)return 0;o->spring=v;break;
-  case AXLE_DAMP:if(v!=round(v)||!l->ride[0]||v<25||v>200)return 0;o->damp=v;break;
-  case AXLE_CLEAR:o->spring=o->damp=0;break;
+  case AXLE_SPRING:if(a->holdHeight||v!=round(v)||!l->ride[0]||v<10||v>500)return 0;o->spring=v;break;
+  case AXLE_DAMP:if(v!=round(v)||!l->ride[0]||v<0||v>500)return 0;o->damp=v?v:-1;break;
+  case AXLE_CLEAR:if(!a->holdHeight)o->spring=0;o->damp=0;break;
   case AXLE_LOCK:o->locked=!o->locked;break;
   case AXLE_REMOVE:{
    if(x->n<=2||o->locked)return 0;
    int n=--x->n;
    memmove(a->route+i,a->route+i+1,(n-i)*sizeof(AxisRoute));a->route[n]=(AxisRoute){0};
+   memmove(a->held+i,a->held+i+1,(n-i)*sizeof(HeldTravel));a->held[n]=(HeldTravel){0};
+   memmove(a->droop+i,a->droop+i+1,(n-i)*sizeof(double));a->droop[n]=0;
    memmove(o,o+1,(n-i)*sizeof(*o));
    memmove(l->road+i,l->road+i+1,(n-i)*sizeof(Road));
    a->axle[n]=(RoadOptions){0};l->road[n]=(Road){0};
@@ -323,6 +331,8 @@ static int editAxle(RowDesign *x,int id,double v,int limit){
     if(hi-lo>=2*l->road[i].r&&dist<best){best=dist;slot=k;pos=z;}
    }
    if(slot<0)return 0;
+   HeldTravel h=a->held[i];memmove(a->held+slot+1,a->held+slot,(x->n-slot)*sizeof(h));a->held[slot]=h;
+   double down=a->droop[i];memmove(a->droop+slot+1,a->droop+slot,(x->n-slot)*sizeof(double));a->droop[slot]=down;
    AxisRoute detail=a->route[i];detail.order=0;
    memmove(a->route+slot+1,a->route+slot,(x->n-slot)*sizeof(AxisRoute));a->route[slot]=detail;
    Road wheel=l->road[i];RoadOptions copy=*o;copy.locked=0;
@@ -340,7 +350,7 @@ static int editAxle(RowDesign *x,int id,double v,int limit){
    for(int j=0;j<x->n;j++){
     if(id==ROW_DISCS){if(!setDisc(&a->axle[j].count,v))return 0;}
     else if(id==ROW_GAP)a->axle[j].gap=v;
-    else {l->road[j].x=v;x->interleaved=0;}
+    else if(!a->axle[j].locked){l->road[j].x=v;x->interleaved=0;}
    }break;
   case UPPER_X:case UPPER_DISCS:case UPPER_GAP:
    for(int j=0;j<rollerCount(x);j++){
@@ -353,8 +363,16 @@ static int editAxle(RowDesign *x,int id,double v,int limit){
  return 1;
 }
 static int changeRow(RowDesign *x,int id,double value,int limit){
- if(!isfinite(value)||fabs(value)>(id==HUB_MASS?100000:id==TAKE_RATE?1000:(rideField(id)||id==AXLE_DAMP||id==AXLE_SPRING)?200:100)||x->selected<0||x->selected>=x->n)return 0;
+ if(!isfinite(value)||fabs(value)>(id==HUB_MASS?100000:id==TAKE_RATE?1000:(rideField(id)||id==AXLE_DAMP||id==AXLE_SPRING)?500:100)||x->selected<0||x->selected>=x->n)return 0;
  Layout *l=&x->layout;
+ // Reject transformations which cannot preserve a locked mount. Local
+ // row operations instead omit the locked axes, keeping their XYZ intact.
+ if((id==WHEEL_Y||id==WHEEL_Z||id==LANE)&&l->opt.axle[x->selected].locked)return 0;
+ if(id==FLIP_Z||id==DRIVE_REL_Z||id==DRIVE_REL_Y||id==TRIANGLE||
+    (id==EVEN&&value==1)){
+  for(int j=0;j<x->n;j++)if(l->opt.axle[j].locked)return 0;
+ }
+ if(id>=ROW_CENTER_Z)return editTools(x,id,value);
  if(id==SPRING_RESET||id==GRIP_RESET){
   if(!l->ride[0])return 0;
   int first=id==SPRING_RESET?0:2;
@@ -379,7 +397,7 @@ static int changeRow(RowDesign *x,int id,double value,int limit){
   if(value>(id==ROLL_LOSS?10:5))return 0;
   double hundredths=round(value*100);
   if(id==ROLL_LOSS)l->rolling=(10000-hundredths)/10000;
-  else l->loadScale=hundredths/100;
+  else l->loadScale=round(value*10000)/10000;
   return 1;
  }
  if(id==TRACK_VOLUME){
@@ -391,7 +409,7 @@ static int changeRow(RowDesign *x,int id,double value,int limit){
   l->stockDrive=!l->stockDrive;return 1;
  }
  if(id==HEIGHT_MODE){
-  if(l->heightMode<0||l->mass<=0||!l->ride[0])return 0;
+  if(l->opt.holdHeight||l->heightMode<0||l->mass<=0||!l->ride[0])return 0;
   l->heightMode=!l->heightMode;
   if(!l->heightMode)l->pairWidth=0;
   return 1;
@@ -399,18 +417,26 @@ static int changeRow(RowDesign *x,int id,double value,int limit){
  if(rideField(id)||id==RIDE_RESET){
   if(!l->ride[0])return 0;
   if(id==RIDE_RESET){for(int i=0;i<4;i++)l->ride[i]=100;return 1;}
-  double min=id==RIDE_SPRING?50:id==RIDE_DAMP?25:0;
-  if(value!=round(value)||value<min||value>(id>=RIDE_FORWARD?150:200))return 0;
+  double min=id==RIDE_SPRING?10:0;
+  if(value!=round(value)||value<min||value>(id>=RIDE_FORWARD?150:500))return 0;
   l->ride[id-RIDE_SPRING]=value;return 1;
  }
  if(id==AXLE_Z||id==AXLE_Y)return moveIdler(x,id==AXLE_Z?value:l->idlerZ,id==AXLE_Y?value:l->idlerY,limit);
  if(id==FLIP_Z){
+  l->opt.loadCenter=-l->opt.loadCenter;
   if(l->opt.motion||l->opt.arms)l->opt.reverseArm=!l->opt.reverseArm;
   l->idlerZ=2*l->driveZ-l->idlerZ;
   for(int i=0;i<rollerCount(x);i++)l->roller[i].z=2*l->driveZ-l->roller[i].z;
   for(int i=0;i<x->n;i++)l->road[i].z=2*l->driveZ-l->road[i].z;
   for(int i=0;i<x->n;i++)l->opt.route[i].angle*=-1;
-  for(int i=0;i<x->n/2;i++){AxisRoute d=l->opt.route[i];l->opt.route[i]=l->opt.route[x->n-1-i];l->opt.route[x->n-1-i]=d;RoadOptions a=l->opt.axle[i];l->opt.axle[i]=l->opt.axle[x->n-1-i];l->opt.axle[x->n-1-i]=a;Road t=l->road[i];l->road[i]=l->road[x->n-1-i];l->road[x->n-1-i]=t;}
+  for(int i=0;i<x->n/2;i++){
+   int j=x->n-1-i;
+   HeldTravel h=l->opt.held[i];l->opt.held[i]=l->opt.held[j];l->opt.held[j]=h;
+   double down=l->opt.droop[i];l->opt.droop[i]=l->opt.droop[j];l->opt.droop[j]=down;
+   AxisRoute d=l->opt.route[i];l->opt.route[i]=l->opt.route[j];l->opt.route[j]=d;
+   RoadOptions a=l->opt.axle[i];l->opt.axle[i]=l->opt.axle[j];l->opt.axle[j]=a;
+   Road t=l->road[i];l->road[i]=l->road[j];l->road[j]=t;
+  }
   x->selected=x->n-1-x->selected;
   if(l->hub&&!l->autoCOM)l->oz=-l->oz;
   return 1;
@@ -445,11 +471,15 @@ static int changeRow(RowDesign *x,int id,double value,int limit){
   case EXTRA:x->extra=value;break;
   case SYNC:x->automatic=!x->automatic;if(!x->automatic)return 1;break;
   case STAGGER:x->interleaved=!x->interleaved;alternate(x);if(!x->automatic)return 1;break;
-  case EVEN:break;
+  case EVEN:
+   // Explicit uniform spacing keeps the current count, even when the old
+   // layout used automatic fitting with a gap between groups.
+   if(value==1){x->automatic=0;x->group=1;x->extra=0;}
+   break;
   case ROW_DIAM:for(int i=0;i<x->n;i++)r[i].r=value*.5;if(!x->automatic)return 1;break;
   case ROW_WIDTH:for(int i=0;i<x->n;i++)r[i].width=value;return 1;
   case ROW_TRAVEL:for(int i=0;i<x->n;i++)r[i].travel=value;return 1;
-  case ROW_Y:for(int i=0;i<x->n;i++)r[i].y=value;return 1;
+  case ROW_Y:for(int i=0;i<x->n;i++)if(!l->opt.axle[i].locked)r[i].y=value;return 1;
   default:return 0;
  }
  return arrange(x,x->n,span,limit);

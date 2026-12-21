@@ -31,12 +31,25 @@ test=test.replace(' a.size=SWML_API_V1_SIZE;', ''' static bool damaged=true;
  a.size=SWML_API_V1_SIZE;''')
 setup=test[:test.index(' assert(fileView&&service')].replace('int main(int argc,char **argv){','static void startEditor(){ int argc=0;char** argv=nullptr;')+'}\n'
 setup=setup.replace('writes?"true":"false"','writes%2?"false":"true"')
-for name in ['integration','practice','long_test','render_test','soak','test']:
+for name in ['integration','practice','long_test','render_test','upgrade','soak','test']:
  if name=='test':code=test
  else:
   folder=d/'editor' if name in ['practice','integration'] else root/'swml'
   code=(folder/(name+'.cpp')).read_text(encoding='utf8').replace('../view/lens.hpp','lens.hpp')
   code=code.replace('int main(){','int main(){startEditor();').replace('int main(int argc,char **argv){','int main(int argc,char **argv){startEditor();')
+  if name=='integration':
+   code=code.replace('visited[29]','visited[33]').replace('visited,29','visited,33').replace('29 pages','33 pages')
+   code=code.replace('{5,0,18}','{5,0,18,29}').replace('{23,7,11,20,24}','{23,7,11,30,24}').replace('{8,26}','{8,26,32}')
+   code=code.replace('{2,1,21,9,10,4}','{2,1,21,9,10,4,20}').replace('{6},{27}', '{6,31},{27}').replace('if(k>=5)', 'if(k>=6)')
+   code=code.replace('localClick(150,515);REQUIRE(status().dirty','localClick(150,515);page(0);localClick(150,270);REQUIRE(status().dirty')
+   code=code.replace('localClick(320,54);localClick(260,270);type("6.400")','localClick(40,198);localClick(320,54);localClick(260,270);type("6.400")')
+   code=code.replace('localClick(260,370);type("1000")','localClick(150,270);localClick(260,370);type("1000")')
+   code=code.replace(' localClick(40,198);\n REQUIRE(twEditorGuides', (root/'swml/workshop112.inc').read_text(encoding='utf8')+(root/'swml/workshop110.inc').read_text(encoding='utf8')+' localClick(40,198);\n REQUIRE(twEditorGuides')
+   assert 'auto rowBefore=' in code
+   code=code.replace(' bodies[0].mass=1400;next();',""" localClick(180,198);localClick(249,232);localClick(152,353);
+ bodies[0].mass=1400;next();""")
+   code=code.replace('  std::string body(a.begin(),a.end());','  std::string body(a.begin(),a.end()); REQUIRE(body.find("local twReaction={")!=std::string::npos);')
+   assert 'local twReaction={' in code
   code='void startEditor();\n'+code
  (check/(name+'.cpp')).write_text(code,encoding='utf8')
 (check/'startup.cpp').write_text(setup.replace('static void startEditor()','void startEditor()'),encoding='utf8')
@@ -46,8 +59,8 @@ flags=['cl','/nologo','/std:c++20','/EHsc','/utf-8','/MT','/O2','/I'+str(mod/'sr
 run(flags+['/c','startup.cpp'])
 def compile(name):
  run(flags+[name+'.cpp']+([] if name=='test' else ['startup.obj'])+[out/'bin/track_workshop.lib','opengl32.lib','user32.lib','gdi32.lib','psapi.lib','/link','/STACK:4194304'])
-with concurrent.futures.ThreadPoolExecutor(4) as pool:list(pool.map(compile,['test','integration','practice','long_test','render_test','soak']))
-for name in ['integration','practice','test','long_test','render_test']:
+with concurrent.futures.ThreadPoolExecutor(4) as pool:list(pool.map(compile,['test','integration','practice','long_test','render_test','upgrade','soak']))
+for name in ['integration','practice','test','long_test','render_test','upgrade']:
  for arg in ([[],['none'],['duplicate'],['missing'],['custom']] if name=='test' else [[]]):
   run([check/(name+'.exe')]+arg,integr if name=='integration' else work)
 run([sys.executable,'-B',d/'editor/check_bins.py',integr])

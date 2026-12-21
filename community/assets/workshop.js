@@ -1350,9 +1350,9 @@ function validate(wheels,discs=wheels,free=false){
  const n=wheels.filter(w=>w.role==='road').length;if(n<2)throw Error('転輪を2個以上配置してください');
  for(const role of ['drive','idler'])if(wheels.filter(w=>w.role===role).length!==1)throw Error('駆動輪と誘導輪はそれぞれ1個必要です');
  for(const w of wheels)if(![w.z,w.y,w.r,w.travel,w.x,w.width].every(Number.isFinite)||w.r<.08||w.r>2||Math.abs(w.z)>15||Math.abs(w.y)>5||w.travel<0||w.travel>1.5||w.width<.05||w.width>2||Math.abs(w.x)>2)throw Error('位置・半径・ストロークが範囲外です');
- const ws=ordered(wheels),drive=ws[n],idler=ws[n+1];if(!free&&(drive.z>=ws[0].z||idler.z<=ws[n-1].z))throw Error('駆動輪と誘導輪の間に転輪列を配置してください（前後はどちらでも可）');
+ const ws=ordered(wheels),drive=ws[n],idler=ws[n+1];if(!free&&(drive.z>=ws[0].z||idler.z<=ws[n-1].z))throw Error('outside ends');
  wheels=discs;
- for(let i=0;i<wheels.length;i++)for(let j=i+1;j<wheels.length;j++)if(Math.abs(wheels[i].x-wheels[j].x)<(wheels[i].width+wheels[j].width)/2-.005&&Math.hypot(wheels[i].z-wheels[j].z,wheels[i].y-wheels[j].y)<wheels[i].r+wheels[j].r-.015)throw Error('輪が重なっています。間隔か半径を調整してください');
+ for(let i=0;i<wheels.length;i++)for(let j=i+1;j<wheels.length;j++)if(Math.abs(wheels[i].x-wheels[j].x)<(wheels[i].width+wheels[j].width)/2-.005&&Math.hypot(wheels[i].z-wheels[j].z,wheels[i].y-wheels[j].y)<wheels[i].r+wheels[j].r-.015)throw Error('overlap '+(wheels[i].owner??i)+' '+(wheels[j].owner??j));
  return ws;
 }
 function once(s,a,b){if(!s.includes(a))throw Error('Lua template mismatch: '+a);return s.replace(a,b);}
@@ -1901,7 +1901,7 @@ function rightDefinition(xml){
 
 // The first 194 doubles and the initial output tables remain compatible with
 // legacy callers. A separate block stores per-axle settings, never extra contacts.
-const optSize=624, axlesAt=68, rowStart=194+optSize;
+const optSize=719, axlesAt=68, rowStart=194+optSize;
 const axleTag=/^-- TW-axles-v1 (\[[^\r\n]*\])\r?\n/m;
 function originalOptions(src,drive,idler){
   const a=Array(optSize).fill(0);
@@ -1919,6 +1919,7 @@ function originalOptions(src,drive,idler){
     }
   }else if(src.lua.includes('-- TW-axles-'))throw Error('unrecognized axles');
   // Derived from the original definition, never from user metadata.
+  if(!tag&&src.lua.includes("local hubPending=true"))a[627]=1;
   a[621]=Number(!!src.b?.xml?.includes('label="Suspension Control"'));
   return a;
 }
@@ -1926,6 +1927,11 @@ function axleLayout(wheels,n,opts,width){
   if(opts.length!==optSize||!opts.every(Number.isFinite)||opts[3]<0||opts[3]>20||
      (opts[3]&&Math.abs(opts[1]-width*opts[3])>1e-8)||opts[9]<.10||opts[9]>.6||
      ![0,1].includes(opts[10])||![0,1].includes(opts[11]))throw Error('axle options');
+  const [share,shift,pitchPct,springHeight]=opts.slice(624,628);
+  if(!Number.isInteger(share)||share<0||share>100||Math.abs(shift)>5||
+     !Number.isInteger(pitchPct)||pitchPct<0||pitchPct>100||![0,1].includes(springHeight)||
+     opts.slice(628,658).some(m=>m&&(m<1||m>2.4800001))||
+     ![0,1].includes(opts[658])||opts.slice(659).some(m=>m<0||m>1.4800001))throw Error('support settings');
   const [mode,depth,tension,dynamic,link,rim]=opts.slice(218,224);
   const boundedInt=(v,max)=>Number.isInteger(v)&&v>=0&&v<=max;
   if(![mode,link,rim].every(v=>boundedInt(v,2))||(depth&&(depth<.02||depth>.16))||
@@ -1943,8 +1949,8 @@ function axleLayout(wheels,n,opts,width){
     if(!Number.isInteger(copies)||copies<1||copies>4||gap<0||gap>2)throw Error('disc count or gap');
     if(i<n){
       const k=opts[j+2],d=opts[j+3];
-      if((k&&(k<50||k>200))||(d&&(d<25||d>200))||![0,1].includes(opts[j+4]))throw Error('axle ride');
-      springs.push(k);damping.push(d);
+      if((k&&(!Number.isInteger(k)||k<10||k>500))||(!Number.isInteger(d)||d< -1||d>500)||![0,1].includes(opts[j+4]))throw Error('axle ride');
+      springs.push(opts[658]?0:k);damping.push(d);
     }
     counts.push(copies);gaps.push(gap);
     const base=254+i*12;
@@ -1956,7 +1962,7 @@ function axleLayout(wheels,n,opts,width){
       const r=(i<n?opts[base+4+t*2]/2:0)||w.r;
       const width=(i<n?opts[base+5+t*2]:0)||w.width;
       if(r<.08||r>2||width<.05||width>2)throw Error('disc size');
-      pack.push({...w,r,width});
+      pack.push({...w,r,width,owner:w.role==="drive"?wheels.length-2:w.role==="idler"?wheels.length-1:i<n?i:i-2});
     }
     let edge=w.x-(pack.reduce((s,d)=>s+d.width,0)+(copies-1)*gap)/2;
     for(const [t,d] of pack.entries()){
@@ -2212,6 +2218,37 @@ const stockContact=` -- TW-drive-v1
   rotorRPS=(rotorRPS+blend*slipSum/((N+2)*circumference))*ROLLING^step
  end
 `;
+// Opt-in Small track response. Mode 1 must remain byte-identical so existing
+// hubs, including those written on Mac, keep their original behaviour.
+const smallTag=' -- TW-grip-small-v1\n';
+const smallStart=stockContact.indexOf('   local jx=-scale*');
+const smallEnd=stockContact.indexOf(' local excess=');
+if(smallStart<0||smallEnd<=smallStart)throw Error('stock contact boundaries');
+const smallContact=stockContact.slice(0,smallStart)
+ .replace(' -- TW-drive-v1\n',' -- TW-drive-v1\n'+smallTag)
+ .replace(/ -- Give translation[^]*?\n for _,p/,' for _,p')+`   -- Apply the gains before the shared Small-track force limit.
+   -- A sliding patch cannot retain a static brake anchor.
+   local ux,uz=sx+20*a.x,sz+20*a.z
+   local jx,jz=-scale*100*ux*sideGrip,-scale*100*uz*forwardGrip
+   local limit=4*(2*mass)*dt
+   local mag=math.sqrt(jx*jx+jz*jz)
+   if mag>limit then a.x=0;a.z=0;saturatedContacts=saturatedContacts+1 end
+   -- All rays sample the same pre-step velocity. Bound a single step
+   -- without rotating the contact vector or changing the normal force.
+   local dx,dz=ux*math.min(sideGrip,1),uz*math.min(forwardGrip,1)
+   local safe=.9*pointMass*math.sqrt(dx*dx+dz*dz)
+   if brake then safe=safe/(1+20*dt) end
+   local gain=mag>0 and math.min(1,limit/mag,safe/mag) or 0
+   p.jx=jx*gain;p.jz=jz*gain
+   p.slip=sz
+   totalX=totalX+p.jx;absX=absX+math.abs(p.jx)
+   -- Limit only net roll excitation. Preserve opposing forces in a turn.
+   local ax,ay=offsetX+(p.wx or 0),offsetY+p.y
+   local radius2=math.max(.01,ax*ax+ay*ay)
+   budgetX=budgetX+.9*pointMass*math.abs(dx)/(1+ay*ay/radius2)
+  end
+ end
+`+stockContact.slice(smallEnd).replace('p.jx*sideGrip,p.jz*forwardGrip','p.jx,p.jz');
 const driveDiag='f[19]=rotorRPS*CIRC';
 const stockDiag='f[19]=rotorRPS*(2*PI*.4)';
 const gripLine=' local forwardGrip,sideGrip=1,1';
@@ -2228,6 +2265,7 @@ function wheelContact(section){
     .replace('a.x=a.x+sx*dt;a.z=a.z+sz*dt','a.x=a.x+p.x*dt;a.z=a.z+tangent*dt')
     .replace('local bound=runningRadius*.1','local bound=runningRadius*.1/pedal')
     .replace('   local scale=50*dt/runningRadius','   local holdX,holdZ=a.x*pedal,a.z*pedal\n   local scale=50*dt/runningRadius')
+    .replace('if brake then safe=safe/(1+20*dt) end','if brake then safe=safe/(1+20*dt*pedal) end')
     .replace('2000*a.x','2000*holdX').replace('2000*a.z','2000*holdZ')
     .replace('20*a.x','20*holdX').replace('20*a.z','20*holdZ')
     .replace(' if brake then rotorRPS=0\n elseif dt>0 then',' if dt>0 then')
@@ -2237,7 +2275,7 @@ function wheelContact(section){
 function driveSection(mode,ride,lua=''){
   const section=baseDriveSection(mode,ride);
   if(!hasVariableBrake(lua))return section;
-  if(mode===1&&wheelBrake(lua))return wheelContact(section);
+  if(mode>0&&wheelBrake(lua))return wheelContact(section);
   // Mix after saturation, so a small pedal input does not lock a fast belt.
   // The virtual rotor only receives the rolling share of the contact response.
   if(mode===1)return section.replace('   p.slip=sz',`   if partial then
@@ -2262,22 +2300,23 @@ function driveSection(mode,ride,lua=''){
 }
 function baseDriveSection(mode,ride){
   const [,,front,side]=ride;
-  if(mode===1)return stockContact.replace(gripLine,' local forwardGrip,sideGrip='+front/100+','+side/100);
+  if(mode>0)return (mode===2?smallContact:stockContact).replace(gripLine,' local forwardGrip,sideGrip='+front/100+','+side/100);
   const grip=(side===100?'':'   jx=jx*'+side/100+'\n')+(front===100?'':'   jz=jz*'+front/100+'\n');
   return originalContact.replace('   local fy=p.fn*p.ny',grip+'   local fy=p.fn*p.ny');
 }
 function hubDriveMode(lua,ride){
   if(!ride[0]||!lua.includes('-- Track Workshop drive hub v1'))return -1;
-  const mode=+lua.includes(' -- TW-drive-v1\n');
+  const mode=lua.includes(smallTag)?2:+lua.includes(' -- TW-drive-v1\n');
+  if(mode===2&&(lua.split(smallTag).length!==2||(hasVariableBrake(lua)&&!wheelBrake(lua))))return -1;
   if(wheelBrake(lua)&&(!mode||!hasVariableBrake(lua)||!matchesWheelIO(lua)))return -1;
   if(lua.split(mode?stockDiag:driveDiag).length!==2||lua.split(driveSection(mode,ride,lua)).length!==2)return -1;
   return mode;
 }
 function setHubDrive(lua,mode,ride){
   const previous=hubDriveMode(lua,ride);
-  const useWheel=mode===1&&hasVariableBrake(lua);
+  const useWheel=mode>0&&hasVariableBrake(lua);
   if(previous===mode&&(mode===-1||wheelBrake(lua)===useWheel))return lua;
-  if(previous<0||![0,1].includes(mode))throw Error('unknown drive');
+  if(previous<0||![0,1,2].includes(mode))throw Error('unknown drive');
   const before=driveSection(previous,ride,lua);
   if(useWheel!==wheelBrake(lua))lua=switchWheelIO(lua,useWheel);
   lua=lua.replace(before,driveSection(mode,ride,lua))
@@ -2456,7 +2495,54 @@ function configureHubBrakes(lua){
 
 // Keep the stock template reversible. Each added line is scoped to one
 // versioned region. Restoring legacy mode recovers the original render loop.
+// Keep changes local to the runtime. Strip the exact generated statements
+// before recognizing the drive template again, including during round trips.
+function tuneSupport(lua,opts,reactions){
+ const [share,,pitch]=opts.slice(624,627);
+ function before(key,lines){
+  if(lua.split(key).length!==2)throw Error('unsupported contact template');
+  lua=lua.replace(key,()=>lines.map(x=>x+' -- TW-support-v1\n').join('')+key);
+ }
+ if(opts[658]){
+  // Force at the design point equals the static reaction. Changing stiffness
+  // changes only the slope around that point, including the progressive stop.
+  if(!reactions.length||reactions.some(v=>!Number.isFinite(v)||v<0||v>2.000001))
+    throw Error('invalid axle reactions');
+  before('local N=',[
+    'local twReaction={'+Array.from(reactions).join(',')+'}']);
+  before('      local fy=clamp(k*comp[i]+bump-damping*py,',[
+    '      local neutral=twSag[i]',
+    '      bump=bump+mass*9.81*twReaction[i]-k*(neutral+4*math.max(0,neutral-.26))']);
+  // A zero-droop axle can carry a preload at the extension stop. Keep
+  // the terrain hit test and never apply preload across an air gap.
+  if(lua.split('    if ext<REST then\n').length!==2)throw Error('unsupported ride contact');
+  lua=lua.replace('    if ext<REST then\n','    if ext<=REST+1e-8 then -- TW-hold-contact\n');
+  // Paired rockers and explicitly linked groups redistribute normal force.
+  // Preserve their total and use the requested static balance at rest.
+  if(lua.includes('-- TW-route-v1\n')){
+   lua=lua.replace('   p.fn=force*share;q.fn=force-p.fn',
+    '   if contact[i] and contact[j] and twReaction[i]+twReaction[j]>0 then share=twReaction[i]/(twReaction[i]+twReaction[j]) end\n   p.fn=force*share;q.fn=force-p.fn')
+    .replace('g[1]=g[1]+p.fn;g[2]=g[2]+1;groups[id]=g',
+     'g[1]=g[1]+p.fn;g[2]=g[2]+1;g[3]=(g[3] or 0)+twReaction[p.id];groups[id]=g')
+    .replace('p.fn=g[1]/g[2];p.fy=p.fn*p.ny',
+     'p.fn=g[3]>0 and g[1]*twReaction[p.id]/g[3] or g[1]/g[2];p.fy=p.fn*p.ny');
+  }
+ }
+ if(share)before(' supportMass=mass;', [' mass=mass*'+share/100]);
+ if(pitch){
+  // Transfer only propulsive tangent force to COM height. The sum of
+  // longitudinal impulses, lateral grip, slope normal and brake stay intact.
+  before('   if component.physicsImpulse(jx/dt,fy,fz,',[
+   '   if enabled and not brake and rotorRPS*jz>0 then',
+   '    local relief=jz/dt*p.ny*'+pitch/100,
+   '    if component.physicsImpulse(0,0,relief,offsetX+(p.wx or 0),0,offsetZ+p.wz,true)~=false then fz=fz-relief end',
+   '   end']);
+ }
+ return lua;
+}
 function stripRoute(lua){
+ lua=lua.replace('    if ext<=REST+1e-8 then -- TW-hold-contact\n','    if ext<REST then\n');
+ lua=lua.replace(/^.* -- TW-support-v1\n/gm,'');
  if(!lua.includes('-- TW-route-v1\n'))return lua;
  const clean=lua.replace(/^-- TW-route-v1\n[^]*?^-- TW-route-end\n/m,'')
   .replace(/^.* -- TW-route-step\n/gm,'')
@@ -2595,7 +2681,7 @@ function returnData(src){
 // Match complete, known expressions only. Restore the exact baseline at 100%.
 // The grip factors stretch the axes of the original capped friction circle.
 // Scaling before conversion to world forces leaves the normal load untouched.
-const rideLimits=[[50,200],[25,200],[0,150],[0,150]];
+const rideLimits=[[10,500],[0,500],[0,150],[0,150]];
 const rideDefaults=[100,100,100,100];
 const rideK='local k=mass*9.81/(N*0.15)';
 const rideD='local damping=1.6*math.sqrt(k*mass/N)';
@@ -2728,9 +2814,9 @@ ${original[0].replace('  local ok\n','  m[13]=w.x+(disc-(copies+1)/2)*(w.width+t
   if(springs.some(Boolean)||damping.some(Boolean)){
     if(!ride[0])throw Error('independent springs unavailable');
     const k=springs.map(v=>(v||ride[0])/ride[0]);
-    const d=damping.map((v,i)=>Math.sqrt(k[i])*(v||ride[1])/ride[1]);
+    const d=damping.map(v=>v===-1?0:(v||ride[1])/100);
     const bump='      local bump=4*k*math.max(0,comp[i]-0.26)';
-    exchange(bump,'      local k=k*twSpring[i];local damping=damping*twDamp[i]\n'+bump);
+    exchange(bump,'      local k=k*twSpring[i];local damping=1.6*math.sqrt(k*mass/N)*twDamp[i]\n'+bump);
     lua='local twSpring={'+k.join(',')+'};local twDamp={'+d.join(',')+'}\n'+lua;
   }
   if(pitch!==.28||lua.includes('-- TW-pitch')){
@@ -2785,7 +2871,8 @@ function bakeLayout(src,wheels,n,width,sag,enabled,rollers,settings,drop,opts,pl
   if(hub)lua=setHubSound(lua,settings[18]);
   const train=settings.slice(19,22);
   if(hub)lua=writeDrivetrain(lua,settings[17],train);
-  lua=writeHeight(lua,settings[15],settings[16],drop,wheels.slice(0,n));
+  if(opts[658]&&(!hub||settings[15]!==1||drop.length!==2*n))throw Error('missing axle reactions');
+  lua=writeHeight(lua,settings[15],settings[16],opts[658]?drop.slice(0,n):drop,wheels.slice(0,n));
   lua=writeAxles(lua,opts,plan,settings.slice(11,15));
   const assets={...sourceMeshes(src.b.assets,src.fit)};
   if(hub)assets['track_frame.mesh']=driveHubFrame(twMountTemplate,width,plan.discs,assets['track_frame.mesh']);
@@ -2793,6 +2880,7 @@ function bakeLayout(src,wheels,n,width,sag,enabled,rollers,settings,drop,opts,pl
   assets['editor_preview.mesh']=right&&!hub?mirrorMeshX(preview):preview;
   const fit=hub?fitTrackMeshes(assets,plan):null;
   lua=writeRoute(lua,plan,sign,width,sag,fit);
+  if(hub)lua=tuneSupport(lua,opts,opts[658]?drop.slice(n):[]);
   if(fit)lua=writeFit(lua,fit,plan);
   assets['track.lua']=utf8.encode(lua);
   if(src.metadata){
@@ -2818,7 +2906,7 @@ function bakeLayout(src,wheels,n,width,sag,enabled,rollers,settings,drop,opts,pl
     m.fields.beltWidth=width;m.fields.sag=sag;
     assets['workshop-design.json']=utf8.encode(JSON.stringify(m));
   }
-  // Migrate only a recognized stock mount at explicit Apply. Retain all
+  // Migrate only a recognized stock mount when recompiling. Retain all
   // original nodes, attachment face, voxel and buoyancy data verbatim.
   let xml=src.b.xml;
   const upgrade=hub&&twHubUpgrades.find(([before])=>before===xml);
@@ -2848,7 +2936,35 @@ function calibration(lua,hub){
   if(!values.every(Number.isFinite)||values[3]<30||values[3]>100000||values.slice(0,3).some(v=>Math.abs(v)>100))return [0,0,0,0];
   return values;
 }
-function trackGeometry(bytes, edits, bake, drop) {
+// Version the generated component, independently of the loader or panel.
+// A missing stamp only identifies a legacy block after template validation.
+const blockVersion='1.1.4';
+const blockTag=/^-- TW-block-version (\d+\.\d+\.\d+)\n/m;
+const blockSchemas=new Set(twHubUpgrades.flat());
+// Pre-actuator hubs retain their original eight-node definition. Never
+// append a port or change a voxel on an existing workbench placement.
+blockSchemas.add(twHubUpgrades[0][0]
+  .replace(' Number 32 tension estimate (N), bool 13 insufficient take-up.','')
+  .replace(/^    <logic_node [^\n]*label="Suspension Control"[^\n]*\n[^\n]*\n    <\/logic_node>\n/m,'')
+  .replace('    <voxel flags="2">\n      <position x="0" y="1" z="-1" />\n    </voxel>\n',''));
+function blockState(src,pending,driveMode,train,height,cal){
+  const lua=src.lua,tag=lua.match(blockTag);
+  if(lua.includes('TW-block-')){
+    if(!tag||lua.split('TW-block-').length!==2)return 4;
+    const v=tag[1].split('.').map(Number),latest=blockVersion.split('.').map(Number);
+    if(!v.every(Number.isSafeInteger)||v.join('.')!==tag[1])return 4;
+    const i=v.findIndex((n,k)=>n!==latest[k]);
+    if(i<0)return 8;
+    if(v[i]>latest[i])return 4;
+  }
+  if(!blockSchemas.has(src.b.xml)||driveMode<0||train[0]<0||!cal[3]||height[0]<0||
+     !hasVariableBrake(lua)||lua.split('-- Track Workshop drive hub v1\n').length!==2||
+     lua.split('local hubPending=').length!==2||!lua.includes('local hubPending='+pending+'\n')||
+     (lua.match(/\bTW-[\w-]+-v\d+\b/g)||[]).some(t=>!/^TW-(?:drive|fit|height|axles|ride|route|support|return|variable-brake|grip-small)-v1$/.test(t)&&t!=='TW-wheel-brake-v2'))
+    return tag?4:0;
+  return 2;
+}
+function trackGeometry(bytes, edits, bake, drop, native=false) {
   const src=parseTrack(bytes);
   src.fit=trackFit(src.lua);
   src.lua=stripRoute(src.lua.replace(fitTag,'').replace(/^.* -- TW-fit-step\n/gm,''));
@@ -2866,11 +2982,15 @@ function trackGeometry(bytes, edits, bake, drop) {
   const driveMode=hubDriveMode(src.lua,ride);
   const volume=hub?hubSoundVolume(src.lua):-1;
   const train=drivetrain(src.lua,driveMode);
+  // Header bits for the native editor only: pending=1, legacy=2, protected=4, current=8.
+  const revision=hub?blockState(src,pending,driveMode,train,height,cal):0;
+  if(bake&&revision===4)throw Error('unsupported block version');
+  if(bake&&revision===2)src.lua='-- TW-block-version '+blockVersion+'\n'+src.lua.replace(blockTag,'');
   const settings=edits.length?Array.from(edits.slice(172,194)):[drive.z,drive.y,idler.z,idler.y,+src.right,...cal,+hub,+(cal[3]>0&&!/^-- TW-COM manual$/m.test(src.lua)),...ride,...height,driveMode,volume,...train];
   const requestedTrain=settings.slice(19,22);
   if(train[0]<0?train.some((v,i)=>v!==requestedTrain[i]):!validDrivetrain(requestedTrain))throw Error('drivetrain settings');
   if(volume<0?settings[18]!==-1:!Number.isInteger(settings[18])||settings[18]<0||settings[18]>100)throw Error('track volume');
-  if(driveMode<0?settings[17]!==-1:![0,1].includes(settings[17]))throw Error('drive mode');
+  if(driveMode<0?settings[17]!==-1:![0,1,2].includes(settings[17]))throw Error('drive mode');
   const mode=settings[15],span=settings[16];
   if((height[0]===-1?mode!==-1:![0,1].includes(mode))||!Number.isFinite(span)||span<0||span>1024||(mode!==1&&span))throw Error('height mode');
   const requested=settings.slice(11,15);
@@ -2906,7 +3026,7 @@ function trackGeometry(bytes, edits, bake, drop) {
   if(hub&&train[0]>=0&&(edits.length||bake))settings[20]=(plan.sprung*10.5+(plan.fixed-2)*20)/10.5;
   if(bake)return bakeLayout(src,wheels,n,width,sag,enabled,rollers,settings,drop,opts,plan);
   const sign=settings[4]?-1:1,center=sign*beltCenterX(width);
-  const data=[n,wheels.length,width,sag,settings[4],Number(enabled),rollers.length,...settings,+pending];
+  const data=[n,wheels.length,width,sag,settings[4],Number(enabled),rollers.length,...settings,native&&!pending?revision:+pending];
   for(const w of rollers)data.push(...asValues(w));
   for(const w of roads)data.push(w.z,w.y,w.r,w.width,w.travel,w.x);
   data.push(...opts);
@@ -2955,5 +3075,5 @@ function trackGeometry(bytes, edits, bake, drop) {
 
 // Geometry entry point. Inputs are workbench buffers and typed numerical settings.
 function compileTrack(b, p, write, d) {
-  return trackGeometry(new Uint8Array(b), new Float64Array(p), write, new Float64Array(d)).buffer;
+  return trackGeometry(new Uint8Array(b), new Float64Array(p), write, new Float64Array(d), true).buffer;
 }

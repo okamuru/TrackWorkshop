@@ -11,7 +11,7 @@ typedef struct {
  PlacedKey key;
  PointZY grab,origin;
  double lane;
- int wheel;
+ int wheel,rowMove;
  RowDesign start;
 } Gesture;
 static int sceneIndex(const Scene *s,const PlacedKey *key){
@@ -88,9 +88,13 @@ static int dragPreview(Scene *s,Gesture *g,double u,double v,int shift,int link,
  double z=fabs(dz)<.0005?g->origin.z:round((g->origin.z+dz)*1000)/1000;
  double y=fabs(dy)<.0005?g->origin.y:round((g->origin.y+dy)*1000)/1000;
  RowDesign next=g->start;
- if(g->wheel==next.n){
+ if(g->rowMove){
+  next.selected=g->wheel;
+  if(!translateRoads(&next,round(dz*1000)/1000,round(dy*1000)/1000))return 0;
+ }else if(g->wheel==next.n){
   if(!moveIdler(&next,z,y,30-(next.layout.enabled?rollerCount(&next):0)))return 0;
  }else{
+  if(next.layout.opt.axle[g->wheel].locked)return 0;
   next.selected=g->wheel;next.layout.road[g->wheel].z=z;next.layout.road[g->wheel].y=y;sortMovedAxis(&next);
  }
  return stageRow(s,i,link,next,states,inputs,length);

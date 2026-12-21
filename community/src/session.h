@@ -45,7 +45,7 @@ static int openEdit(Edit *e,Scene *s,int i,int link,State *states,const uint8_t 
  for(int k=0;k<e->sides;k++){
   int pos=e->index[k];e->key[k]=s->plane[pos].key;e->pending[k]=s->plane[pos].pending;e->original[k]=states[pos];
  }
- if(!stageEdit(e,states[i].row)){*e=(Edit){0};return 0;}
+ if(!stageEdit(e,states[i].row)){memset(e,0,sizeof(*e));return 0;}
  for(int k=0;k<e->sides;k++){
   int pos=e->index[k];HitPlane *p=s->plane+pos;
   p->pending=0;previewPlane(p,states+pos);
@@ -61,10 +61,17 @@ static void remember(Edit *e,RowDesign prev){
  e->undo[e->history++]=prev;
 }
 static int editSetting(Edit *e,int id,double value){
- if(!activeEdit(e)||e->gesture.revision||id<WHEEL_Z||id>GRIP_RESET)return 0;
+ if(!activeEdit(e)||e->gesture.revision||id<WHEEL_Z||id>SMALL_GRIP)return 0;
  RowDesign prev=e->states[e->index[0]].row,next=prev;
  int limit=30-(next.layout.enabled?rollerCount(&next):0);
- if(!changeRow(&next,id,value,limit)||!memcmp(&prev,&next,sizeof(prev))||!stageEdit(e,next))return 0;
+ if(!changeRow(&next,id,value,limit))return 0;
+ if(!memcmp(&prev,&next,sizeof(prev)))return 2; // valid, no change and no undo entry
+ if(id==HOLD_HEIGHT&&next.layout.opt.holdHeight&&e->sides==2){
+  const Layout *peer=&e->states[e->index[1]].row.layout;
+  Suspension neutral=suspension(peer,next.n);
+  for(int j=0;j<next.n;j++)next.layout.opt.held[j].side[peer->side!=0]=neutral.down[j];
+ }
+ if(!stageEdit(e,next))return 0;
  remember(e,prev);return 1;
 }
 static int pressWheel(Edit *e,double u,double v){
@@ -112,7 +119,7 @@ static void cancelEdit(Edit *e){
   e->states[idx]=e->original[k];h->pending=e->pending[k];
   previewPlane(h,e->states+idx);
  }
- *e=(Edit){0};
+ memset(e,0,sizeof(*e));
 }
 // Write a new batch only after both BINs compile and parse successfully.
 // The owning document accepts the batch as a unit or rejects it as a unit.
@@ -169,7 +176,7 @@ static int publishEdits(Edit *e,Edits *batch,TrackBlob *slots,AcceptTracks accep
   e->states[idx]=ready[k];
   HitPlane *h=e->scene->plane+idx;h->pending=0;previewPlane(h,ready+k);
  }
- e->scene->revision++;*e=(Edit){0};releaseEdits(batch);return 1;
+ e->scene->revision++;memset(e,0,sizeof(*e));releaseEdits(batch);return 1;
 }
 #ifdef TW_SCENE_TEST
 static int acceptEdits(Edit *e,Edits *batch,TrackBlob *slots){

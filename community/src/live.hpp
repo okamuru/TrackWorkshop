@@ -134,11 +134,27 @@ void guides(){
 }
 
 void controls(){
- for(auto m:queue){
+ {
+  Guard g;
+  if(twEditorDeferredUpgrade(editor,publish)==TW_APPLIED){
+   ready=false;present::reset();note("Drive Hub auto-update on panel open");return;
+  }
+ }
+ for(size_t i=0;i<queue.size();i++){
+  auto m=queue[i];
   if(!ready)break;
   // Internal toolbar hide must not synthesize the user's shortcut (F7 can be reassigned).
   if(m.msg==WM_NULL){TwStatus st{};if(twEditorStatus(editor,&st)&&st.panel)toggle();continue;}
-  windowInput.route(service,active.load(),m.msg,m.key,m.pos,m.alt,m.shift,m.ctrl,publish,nullptr);
+  int result=windowInput.route(service,active.load(),m.msg,m.key,m.pos,m.alt,m.shift,m.ctrl,publish,nullptr);
+  if(result==TW_APPLIED){
+   // Reload the newly bound definitions first. Replay only the start of
+   // a wheel drag (never an Apply button), and retain its queued release.
+   TwStatus st{};
+   if((m.msg==WM_LBUTTONDOWN||m.msg==WM_LBUTTONDBLCLK)&&twEditorStatus(editor,&st)&&st.dragging){
+    queue.erase(queue.begin(),queue.begin()+i);return;
+   }
+   break;
+  }
  }
  queue.clear();
 }
@@ -224,7 +240,7 @@ void tick(void *dc){
   left=false;accepted.fill(false);queue.clear();request.store(0);lastPath=0;
   windowInput.held=false;return;
  }
- if(opening){toggle();twEditorAppliedMessage(editor);opening=false;}
+ if(opening){twEditorResumeSide(editor);toggle();twEditorAppliedMessage(editor);opening=false;}
  controls();
  if(!ready)return;
  TwStatus s{};twEditorStatus(editor,&s);

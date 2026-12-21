@@ -66,7 +66,7 @@ static int tw_get(State *s,int id,double *v){
  case SHOW_ARMS:*v=l->opt.arms;break;
  case UPPER_ENABLE:*v=l->enabled;break;
  case HEIGHT_MODE:*v=l->heightMode;break;
- case STOCK_DRIVE:*v=l->stockDrive;break;
+ case STOCK_DRIVE:*v=l->stockDrive>0?1:l->stockDrive;break;
  default:*v=rowValue(d,id);
  }
  return 1;
@@ -123,8 +123,21 @@ static int tw_run(State *s,const uint8_t *bytes,int size,int mode,void **out){
  Suspension sag=suspension(&d->layout,n);
  // Remove sub-picometre residuals before serialising static compression.
  for(int i=0;i<n;i++)if(fabs(sag.down[i])<1e-12)sag.down[i]=0;
+ // Bake per-lane reactions as fractions of this hub's supported mass.
+ // Keep the previous argument format when compensation is disabled.
+ double contact[60];
+ memcpy(contact,sag.down,n*sizeof(double));
+ int count=n;
+ if(mode==2&&d->layout.opt.holdHeight){
+  double share=d->layout.opt.trackShare;
+  double mass=d->layout.mass*(share?share*.01:1);
+  if(!(mass>0))return 0;
+  for(int i=0;i<n;i++)contact[count++]=sag.kg[i]/mass;
+ }
  JSValue args[]={JS_NewArrayBufferCopy(ctx,bytes,size),JS_NewArrayBufferCopy(ctx,(uint8_t*)&d->layout,n?LAYOUT_BYTES(n):0),
- JS_NewBool(ctx,mode==2),JS_NewArrayBufferCopy(ctx,(uint8_t*)sag.down,n*8)};
+ JS_NewBool(ctx,mode==2),JS_NewArrayBufferCopy(ctx,(uint8_t*)contact,count*sizeof(double))};
+ // Preview, apply and reload enter from different depths on the game thread.
+ JS_UpdateStackTop(runtime);
  JSValue val=JS_Call(ctx,run,JS_UNDEFINED,4,args);
  for(int i=0;i<4;i++)JS_FreeValue(ctx,args[i]);
  if(JS_IsException(val))return failed();

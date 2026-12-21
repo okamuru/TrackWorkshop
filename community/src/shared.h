@@ -1,11 +1,12 @@
 typedef struct {double mesh,r,m[16];} Part;
 typedef struct {double z,y,r,width,travel,x;} Road;
 // Wire format after the legacy 194 doubles. A zero count means a single disc.
-// Zero stiffness/damping use the track-wide settings.
+// Zero stiffness/damping inherit. Damping -1 explicitly selects zero.
 typedef struct {double count,gap;} DiscSet;
 typedef struct {double count,gap,spring,damp,locked;} RoadOptions;
 // Extended records follow the original 218 numbers, keeping existing BIN tags readable.
 typedef struct {double diameter,width;} DiscSize;
+typedef struct {double side[2];} HeldTravel;
 typedef struct {double role,angle,group,order;DiscSize disc[4];} AxisRoute;
 typedef struct {
  double driveR,driveWidth,driveX,ratio,idlerR,idlerWidth,idlerX,idlerCount,idlerGap,pitch,freeRoad,freeUpper;
@@ -15,20 +16,25 @@ typedef struct {
  double upperOrder[28];
  AxisRoute route[30];
  double motion,arms,armLength,reverseArm,bogieLimit,holdLength,actuator,hasPort,takeUp,rate;
+ // Extension at offset 624. Zero values reproduce older designs.
+ double trackShare,loadCenter,antiPitch,springHeight,droop[30]; // manual metres + 1, zero inherits
+ // Snapshot both lanes so a linked edit never copies left sag to the right.
+ double holdHeight;
+ HeldTravel held[30];
 } AxleOptions;
-typedef char AxleProtocolSizeCheck[sizeof(AxleOptions)==624*sizeof(double)?1:-1];
+typedef char AxleProtocolSizeCheck[sizeof(AxleOptions)==719*sizeof(double)?1:-1];
 typedef struct {double width,sag,enabled,saved;Road roller[28];
  double driveZ,driveY,idlerZ,idlerY,side,ox,oy,oz,mass,hub,autoCOM;
  double ride[4]; // spring, damping ratio, longitudinal and lateral grip (%)
  double heightMode,pairWidth; // -1 unsupported, 0 full extension, 1 design height
- double stockDrive; // -1 unavailable, 0 original Hub, 1 stock-style
+ double stockDrive; // -1 unavailable, 0 original Hub, 1 stock-style, 2 stock-style with Small grip
  double volume; // -1 unsupported, 0 muted, 100 previous peak gain
  double rolling,loadWheels,loadScale; // -1 for unsupported scripts
  AxleOptions opt; Road road[32];} Layout;
 #include "suspension.h"
 #define LAYOUT_BYTES(n) (offsetof(Layout,road)+(n)*sizeof(Road))
-typedef char RowProtocolSizeCheck[offsetof(Layout,road)==818*sizeof(double)?1:-1];
-typedef struct {int roads,wheels,count,right,pending;Layout layout;Part part[512];} Shape;
+typedef char RowProtocolSizeCheck[offsetof(Layout,road)==913*sizeof(double)?1:-1];
+typedef struct {int roads,wheels,count,right,pending,legacy,protectedVersion,currentVersion;Layout layout;Part part[512];} Shape;
 typedef struct {void *vehicle,*body,*component,*definition; int xyz[3],rot[9];} PlacedKey;
 #include "layout.h"
 typedef struct {int valid,tracks,bodies;double mass,xyz[3];} Measurement;
@@ -102,7 +108,9 @@ static int decode(Shape *shape,void *raw,size_t size, int n){
   memcpy(&shape->layout.driveZ,v+7,11*sizeof(double));
   memcpy(shape->layout.ride,v+18,sizeof(shape->layout.ride));
   shape->layout.heightMode=v[22];shape->layout.pairWidth=v[23];
-  shape->layout.stockDrive=v[24];shape->layout.volume=v[25];shape->pending=v[29]!=0;
+  shape->layout.stockDrive=v[24];shape->layout.volume=v[25];
+  if(v[29]!=0&&v[29]!=1&&v[29]!=2&&v[29]!=4&&v[29]!=8)return 0;
+  shape->pending=v[29]==1;shape->legacy=v[29]==2;shape->protectedVersion=v[29]==4;shape->currentVersion=v[29]==8;
   shape->layout.rolling=v[26];shape->layout.loadWheels=v[27];shape->layout.loadScale=v[28];
   memcpy(shape->layout.roller,v+30,saved*sizeof(Road));
   memcpy(shape->layout.road,v+30+saved*6,roads*sizeof(Road));

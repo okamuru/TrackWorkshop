@@ -12,7 +12,7 @@ The commands below use PowerShell. Set $repo to this checkout first.
 
 ```powershell
 git clone https://github.com/kiVts/swml.git swml
-git -C swml checkout fad2c3af88db00c75739c39fd123cf32f4ff2503
+git -C swml checkout d8882da03336dcd10bdca2c4d42bade8a8659f81
 Copy-Item -LiteralPath "$repo/community" -Destination track_workshop -Recurse
 cmake -S track_workshop -B bin -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build bin
@@ -24,6 +24,23 @@ the static runtime. The SWML service generates its own project. Ship the
 runtime files named in the publishing requirements and track_workshop.dll.
 Keep the asset bytes intact. The host tests use a simulated workbench and
 a real WGL context. They require an interactive Windows desktop.
+
+## Additional SWML tuning checks
+
+In the same temporary staging directory, use Node.js 22+ and Lua 5.4.
+Run the generated scripts only with the bundled test component.
+
+~~~powershell
+cl /nologo /std:c17 /utf-8 /O2 /Itrack_workshop/src "$repo/swml/row110.c"
+./row110.exe
+node "$repo/swml/tuning.cjs" track_workshop/content/data/components/tw_drive_hub.bin
+lua "$repo/swml/dynamics.lua"
+lua "$repo/swml/grip.lua"
+~~~
+
+The C checks cover geometry and suspension. The JS checks bake the stock
+and alternate drives twice, and the Lua fixture supplies flat ground and
+records component impulses. The fixture does not model high-speed handling.
 
 ## What runs
 
@@ -37,7 +54,10 @@ and SHA-256. It uses build-specific offsets, a presentation-thread stack
 walk and memory checks to find the live vehicle, components and camera.
 It registers the packaged Drive Hub with the chooser and uses game
 functions to update the selected in-memory definitions and Lua bindings
-on Apply. It does not write vehicle saves. Back up and save as a new vehicle.
+on Apply and when editing starts on a recognized older hub. The automatic
+path recompiles only outdated members from their entry snapshots, checks
+the round trip, and uses the same document and port checks as Apply. It
+does not write vehicle saves. Back up before editing and save as a new vehicle.
 
 The client subclasses the game window on its own thread for shortcuts,
 numeric input and dragging. Unhandled messages follow the original
@@ -61,6 +81,6 @@ There is no independent networking, child process or global input hook.
 * The Drive Hub is a Stormworks component built with the game's SDK
   component_mod_compiler.com with -s. Its inputs are track.xml,
   track_frame.mesh, stock_roller.mesh, stock_link.mesh, stock_drive.mesh,
-  editor_preview.mesh, track.lua and the silent track_rattle.ogg.
+  editor_preview.mesh, track.lua and track_rattle.ogg (filtered loop from [craigsmith, CC0](https://freesound.org/people/craigsmith/sounds/438120/), muted by default).
   Three stock wheel and link meshes originate in Stormworks. Game content
   remains subject to its owners' terms. No game executable or SDK ships.

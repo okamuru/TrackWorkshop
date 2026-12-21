@@ -16,7 +16,13 @@ struct Workshop {
 };
 // Errors only describe the most recent input, not a prior failed preview.
 void workshopClearError(void){message[0]=0;}
+int workshopCollision(int *first,int *second){
+ const char *p=strstr(message,"overlap ");
+ return p&&sscanf(p,"overlap %d %d",first,second)==2;
+}
 int workshopLimitError(void){
+ if(strstr(message,"outside ends"))return 3;
+ if(strstr(message,"Error: order"))return 4;
  if(strstr(message,"part count limit"))return 1;
  if(strstr(message,"placement size")||strstr(message,"preview mesh limit"))return 2;
  return 0;
@@ -125,7 +131,7 @@ int workshopPickable(Workshop *w,double x,double y,int allowSwitch){
 int workshopHit(Workshop *w,double x,double y){
  return workshopPickable(w,x,y,0);
 }
-PointerResult workshopPress(Workshop *w,double x,double y,int link){
+PointerResult workshopPress(Workshop *w,double x,double y,int link,int moveRow){
  double u,v;
  if(!w||w->dial||w->draft.gesture.revision||link< -1||link>1||!normalisedPointer(w->viewport,(Pixel){x,y},&u,&v))return TW_IDLE;
  Edit *e=&w->draft;Gesture g;
@@ -134,7 +140,12 @@ PointerResult workshopPress(Workshop *w,double x,double y,int link){
  if(!e->sides&&!openEdit(e,&w->scene,i,link,w->state,w->input,w->length))return TW_IDLE;
  if(i!=e->index[0]&&(e->sides!=2||i!=e->index[1]))return TW_IDLE;
  if(action==OPEN_DRIVE)return TW_OPENED;
- return pressWheel(e,u,v)?TW_DRAGGING:TW_IDLE;
+ if(g.wheel<g.start.n&&g.start.layout.opt.axle[g.wheel].locked){
+  workshopSelect(w,g.wheel);return TW_LOCKED;
+ }
+ if(moveRow&&(g.wheel>=g.start.n||!movableRoad(&g.start.layout,g.wheel)))return TW_IDLE;
+ if(!pressWheel(e,u,v))return TW_IDLE;
+ e->gesture.rowMove=moveRow;return TW_DRAGGING;
 }
 int workshopDraggingIdler(Workshop *w){
  if(!w||!w->draft.gesture.revision)return 0;
@@ -166,7 +177,9 @@ int workshopPageSupported(Workshop *w,int page){
  if(page==6)return l->hub||l->mass>0;
  if(page==7||page==26)return l->ride[0]>0;
  if(page==8)return l->hub&&l->rolling>=.9;
- return page>=0&&page<=28;
+ if(page==30)return l->heightMode>=0&&l->ride[0]>0;
+ if(page==31||page==32)return l->hub&&l->stockDrive>=0;
+ return page>=0&&page<=29;
 }
 int workshopPort(Workshop *w){
  RowDesign *r=currentRow(w);return r&&r->layout.opt.hasPort;
@@ -204,8 +217,21 @@ int workshopSetting(Workshop *w,int id,double v){
  return editSetting(&w->draft,id,v);
 }
 int workshopValue(Workshop *w,int id,double *v){
- if(!w||!v||id<WHEEL_Z||id>GRIP_RESET||!activeEdit(&w->draft))return 0;
+ if(!w||!v||id<WHEEL_Z||id>SMALL_GRIP||!activeEdit(&w->draft))return 0;
  return tw_get(w->state+w->draft.index[0],id,v);
+}
+// A paired draft has one history relative to the primary mount. Move that
+// history too so undo and cancel still address their original components.
+int workshopSwap(Workshop *w,int next){
+ if(!w||w->dial)return 0;
+ Edit *e=&w->draft;
+ if(!activeEdit(e)||e->sides!=2||e->gesture.revision||e->index[1]!=next)return 0;
+ for(int i=0;i<e->history;i++)e->undo[i].layout=mateLayout(e->undo[i].layout,e->key,e->key+1);
+ State tmp=e->original[0];e->original[0]=e->original[1];e->original[1]=tmp;
+ PlacedKey k=e->key[0];e->key[0]=e->key[1];e->key[1]=k;
+ int i=e->index[0];e->index[0]=next;e->index[1]=i;
+ i=e->pending[0];e->pending[0]=e->pending[1];e->pending[1]=i;
+ return 1;
 }
 int workshopHistoryTruncated(Workshop *w){return w&&w->draft.historyTruncated;}
 int workshopUndo(Workshop *w){return w&&!w->dial&&undoEdit(&w->draft);}
@@ -217,6 +243,41 @@ void workshopCancel(Workshop *w){
   if(p->measure.valid)syncMass(&w->state[i].row.layout,p->measure);
   p->design=w->state[i].row;
  }
+}
+// Rebuild each outdated member from its OWN immutable entry snapshot.
+// Never publish a draft, propagate the first lane's settings or rewrite
+// a current member of a mixed-version pair. A just-started drag is safe.
+int workshopUpgrade(Workshop *w,AcceptTracks accept,void *user){
+ if(!w||!accept||w->dial||!activeEdit(&w->draft))return 0;
+ Edit *e=&w->draft;
+ if(e->history||e->dragged)return 0;
+ int n=0,ok=0;
+ CompiledTrack batch[2]={0};
+ void *buffers[2]={0};
+ for(int k=0;k<e->sides;k++){
+  State *src=&e->original[k];
+  if(src->shape.protectedVersion)return -2;
+  n+=src->shape.legacy;
+ }
+ if(!n)return 0;
+ n=0;
+ for(int k=0;k<e->sides;k++){
+  State *src=&e->original[k];if(!src->shape.legacy)continue;
+  int i=e->index[k];
+  State st=*src,check={0};void *unused=NULL;
+  if(e->pending[k]||!syncMass(&st.row.layout,w->scene.plane[i].measure)||
+     (st.row.layout.opt.mode==2&&!routeReady(&st.row)))goto done;
+  int size=tw_run(&st,w->input[i],w->length[i],2,&buffers[n]);
+  if(!size||!tw_run(&check,buffers[n],size,0,&unused)||!check.shape.currentVersion||
+     check.row.n!=st.row.n||check.shape.wheels!=st.shape.wheels)goto done;
+  const double *a=(const double*)&st.row.layout,*b=(const double*)&check.row.layout;
+  for(size_t j=0;j<LAYOUT_BYTES(st.row.n)/sizeof(double);j++)
+   if(!isfinite(a[j])||!isfinite(b[j])||fabs(a[j]-b[j])>1e-8)goto done;
+  batch[n]=(CompiledTrack){w->id[i],buffers[n],size};n++;
+ }
+ ok=accept(user,batch,n);
+done:
+ free(buffers[0]);free(buffers[1]);return ok?n:-1;
 }
 int workshopCommit(Workshop *w,AcceptTracks accept,void *user){
  Edits b={0};
@@ -290,6 +351,21 @@ int workshopDragDial(Workshop *w,double value){
  if(!changeRow(&r,w->dial,value,limit)||!stageEdit(&w->draft,r))return 0;
  w->changed=memcmp(&r,&w->start,sizeof(r))!=0;return 1;
 }
+// Return to the precise state the pointer grabbed, including overrides and mixed values.
+int workshopRestoreDial(Workshop *w){
+ if(!w||!w->dial||!activeEdit(&w->draft))return 0;
+ if(w->changed&&!stageEdit(&w->draft,w->start))return 0;
+ w->changed=0;return 1;
+}
+int workshopGestureChanged(Workshop *w){
+ if(!w||!activeEdit(&w->draft))return 0;
+ if(w->dial)return w->changed;
+ Edit *e=&w->draft;
+ if(!e->dragged)return 0;
+ RowDesign before=e->before;
+ if(e->gesture.wheel<before.n)before.selected=e->gesture.wheel;
+ return memcmp(&before,&e->states[e->index[0]].row,sizeof(before))!=0;
+}
 int workshopEndDial(Workshop *w,int cancel){
  if(!w||!w->dial||!activeEdit(&w->draft))return 0;
  if(w->changed){
@@ -320,6 +396,10 @@ int workshopPanelInfo(Workshop *w,int side,PanelInfo *out){
    .radius=armRadius(l,j),.span=packWidth(l,j),.offset=l->road[j].x,
    .discs=discCount(l->opt.axle[j].count),.gap=l->opt.axle[j].gap};
  for(int i=0;i<out->discs;i++)out->width[i]=axisWidth(l,j,i);
+ for(int a=0;a<r->n;a++){
+  out->movable+=movableRoad(l,a);
+  out->locked+=!!l->opt.axle[a].locked;
+ }
  workshopActualCOM(w,side,out->actual);
  double ground=INFINITY,lo=INFINITY,hi=-INFINITY;
  for(int i=0;i<r->n;i++)if(!l->opt.route[i].role){
@@ -338,11 +418,12 @@ int workshopPanelInfo(Workshop *w,int side,PanelInfo *out){
 int workshopProfile(Workshop *w,PanelWheel wheels[32]){
  RowDesign *r=currentRow(w);if(!r||!wheels)return 0;
  Layout *l=&r->layout;AxleOptions *a=&l->opt;
+ Suspension loads=suspension(l,r->n);
  int n=r->n+(l->enabled?rollerCount(r):0);
  for(int j=0;j<n;j++){
   int road=j<r->n,k=road?j:j-r->n;Road v=road?l->road[k]:l->roller[k];
   wheels[j]=(PanelWheel){v.z,v.y,road?axisRadius(l,k):v.r,road?(int)a->route[k].role:2,
-   (int)(road?a->route[k].order:a->upperOrder[k])};
+   (int)(road?a->route[k].order:a->upperOrder[k]),road?loads.kg[k]:0};
  }
  wheels[n]=(PanelWheel){l->driveZ,l->driveY,a->driveR,3,(int)a->driveOrder};
  wheels[n+1]=(PanelWheel){l->idlerZ,l->idlerY,a->idlerR,4,(int)a->idlerOrder};

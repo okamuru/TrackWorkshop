@@ -54,6 +54,8 @@ static int insertGuide(RowDesign *x,int limit,int front){
  double sign=front?1:-1;
  if(!front){
   memmove(l->road+1,l->road,x->n*sizeof(Road));
+  memmove(a->held+1,a->held,x->n*sizeof(HeldTravel));
+  memmove(a->droop+1,a->droop,x->n*sizeof(double));
   memmove(a->axle+1,a->axle,x->n*sizeof(RoadOptions));
   memmove(a->route+1,a->route,x->n*sizeof(AxisRoute));
  }
@@ -61,7 +63,7 @@ static int insertGuide(RowDesign *x,int limit,int front){
  if((l->idlerZ-z)*sign>-.01)z=l->idlerZ+sign*(2*a->idlerR+.1);
  if((l->driveZ-z)*sign>-.01)z=l->driveZ+sign*(a->driveR+a->idlerR+.1);
  l->road[i]=(Road){z,edge.y+fmax(0,a->idlerR-edge.r)+.05,a->idlerR,a->idlerWidth,0,a->idlerX};
- a->route[i]=(AxisRoute){.role=1};a->axle[i]=(RoadOptions){0};
+ a->held[i]=(HeldTravel){0};a->droop[i]=0;a->route[i]=(AxisRoute){.role=1};a->axle[i]=(RoadOptions){0};
  x->n++;x->selected=i;x->automatic=x->interleaved=0;
  return 1;
 }
@@ -91,7 +93,7 @@ static int routeEdit(RowDesign *x,int id,double v,int limit){
    Road *r=j<x->n?l->road+j:l->roller+j-x->n;
    if(id==DRIVE_REL_Z)r->z+=delta;else r->y+=delta;
   }
-  break;
+  return 1;
  }
  case TRIANGLE:{
   if(x->n>=30||roleCount(x,0)!=x->n)return 0;
@@ -162,6 +164,8 @@ static void sortMovedAxis(RowDesign *x){
   else if(k+1<x->n&&l->road[k].z>l->road[k+1].z)j++;
   if(k==j)break;
   Road r=l->road[k];l->road[k]=l->road[j];l->road[j]=r;
+  HeldTravel h=l->opt.held[k];l->opt.held[k]=l->opt.held[j];l->opt.held[j]=h;
+  double down=l->opt.droop[k];l->opt.droop[k]=l->opt.droop[j];l->opt.droop[j]=down;
   RoadOptions o=l->opt.axle[k];l->opt.axle[k]=l->opt.axle[j];l->opt.axle[j]=o;
   AxisRoute a=l->opt.route[k];l->opt.route[k]=l->opt.route[j];l->opt.route[j]=a;
   k=j;
