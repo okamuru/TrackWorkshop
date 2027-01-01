@@ -2,9 +2,9 @@
 
 Edit tracks directly on a vehicle in the Stormworks workbench. Drag a wheel to move it, adjust suspension travel and track pitch, or link both sides and edit them together. Tracks remain visible when you close the panel.
 
-**SWML Community 1.1.5 · Windows x64 · English and Japanese**
+**SWML Community 1.1.6 · Windows x64 · English and Japanese**
 
-[Player guide / 操作説明](community/README.md) · [Changes since 1.0.3](community/CHANGELOG.md) · [Build and test](COMMUNITY_BUILD.md)
+[Player guide / 操作説明](community/INSTRUCTIONS.md) · [Changes](community/CHANGELOG.md) · [Build and test](COMMUNITY_BUILD.md)
 
 **Back up your vehicle XML and its matching component folder before editing.** Starting an edit on a compatible older Drive Hub updates the workbench vehicle immediately. Save the vehicle under a new name to keep it. Discard and Stormworks Undo cannot reverse the update.
 
